@@ -1,8 +1,9 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 
 import "../index.css";
-import Header from "@/components/header";
+import AppSidebar from "@/components/app-sidebar";
+import MobileNav from "@/components/mobile-nav";
 import Providers from "@/components/providers";
 
 const geistSans = Geist({
@@ -20,6 +21,15 @@ export const metadata: Metadata = {
   description: "niveshghar",
 };
 
+/** `cover` lets the bottom tab bar reach the screen edge and pad itself clear of the home indicator. */
+export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover" };
+
+/**
+ * Sets the theme class before first paint, matching next-themes' settings in providers.tsx (class attribute,
+ * "theme" storage key, system default), so there is no flash of the wrong theme.
+ */
+const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem("theme")||"system";var d=t==="system"?matchMedia("(prefers-color-scheme: dark)").matches:t==="dark";var r=document.documentElement;r.classList.remove("light","dark");r.classList.add(d?"dark":"light");r.style.colorScheme=d?"dark":"light"}catch(e){}})()`;
+
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -27,11 +37,15 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
       <body className={`${geistSans.variable} ${geistMono.variable} antialiased`}>
         <Providers>
-          <div className="grid grid-rows-[auto_1fr] h-svh">
-            <Header />
-            {children}
+          <div className="flex h-svh flex-col md:flex-row">
+            <AppSidebar />
+            <main className="min-h-0 min-w-0 flex-1 overflow-auto">{children}</main>
+            <MobileNav />
           </div>
         </Providers>
       </body>

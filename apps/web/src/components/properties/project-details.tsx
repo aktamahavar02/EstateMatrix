@@ -1,0 +1,708 @@
+"use client";
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+} from "@niveshghar/ui/components/alert";
+import { Badge } from "@niveshghar/ui/components/badge";
+import { Button } from "@niveshghar/ui/components/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@niveshghar/ui/components/card";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyTitle,
+} from "@niveshghar/ui/components/empty";
+import {
+  Progress,
+  ProgressLabel,
+  ProgressValue,
+} from "@niveshghar/ui/components/progress";
+import { Separator } from "@niveshghar/ui/components/separator";
+import { Skeleton } from "@niveshghar/ui/components/skeleton";
+import {
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from "@niveshghar/ui/components/tabs";
+import { cn } from "@niveshghar/ui/lib/utils";
+import { useQuery } from "@tanstack/react-query";
+import {
+  ArrowLeftIcon,
+  CopyIcon,
+  MapPinIcon,
+  NavigationIcon,
+  Loader2Icon,
+  TriangleAlertIcon,
+} from "lucide-react";
+import dynamic from "next/dynamic";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { toast } from "sonner";
+
+import { trpc } from "@/utils/trpc";
+
+import {
+  colorFor,
+  formatAsOf,
+  hasLocation,
+  inrCompact,
+  monthsSince,
+  OVERDUE_AFTER_MONTHS,
+  pricePerArea,
+  AREA_UNIT_INFO,
+  formatArea,
+  soldPercent,
+  STALE_AFTER_MONTHS,
+} from "./constants";
+import { fmtDate, type ProjectDetail } from "./detail";
+import {
+  BankCard,
+  CardSkeleton,
+  DocumentsTab,
+  LoginPrompt,
+  ProgressTab,
+  PromotersTab,
+  SummaryExtras,
+  useDetail,
+} from "./detail-tabs";
+// Nearby places card: switched off for now. Re-enable together with the line in the Summary tab below.
+// import NearbyCard from "./nearby-card";
+import { photoUrl } from "./photos";
+import SaveButton from "./save-button";
+import TypeDot from "./type-dot";
+import { useAreaUnit } from "./use-area-unit";
+import type { Inventory, ProjectBasic, Property } from "./types";
+
+// Map code runs only in the browser, so it must never render on the server.
+const LocationMap = dynamic(() => import("./location-map"), {
+  ssr: false,
+  loading: () => <Skeleton className="h-full w-full" />,
+});
+
+// Shared with the page skeleton, so nothing jumps when the project arrives.
+const MEDIA_HEIGHT = "h-64 lg:h-[360px]";
+const FACTS_GRID =
+  "grid grid-cols-2 gap-x-4 gap-y-5 sm:grid-cols-3 lg:grid-cols-6";
+const PANEL = "grid grid-cols-1 gap-4 pt-4 lg:grid-cols-2";
+
+function Row({
+  label,
+  children,
+}: {
+  label: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="flex flex-col gap-0.5">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="text-sm">{children}</dd>
+    </div>
+  );
+}
+
+function UnitsCard({ inv }: { inv: Inventory | undefined }) {
+  if (!inv) {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle>Units</CardTitle>
+          <CardDescription>
+            No unit data on GujRERA for this project. The promoter may not have
+            filed a quarterly update.
+          </CardDescription>
+        </CardHeader>
+      </Card>
+    );
+  }
+  const sold = soldPercent(inv) ?? 0;
+  const age = inv.asOf ? monthsSince(inv.asOf) : null;
+  const stale = age != null && age >= STALE_AFTER_MONTHS;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Units</CardTitle>
+        <CardDescription className="flex flex-wrap items-center gap-1.5">
+          {inv.asOf
+            ? `Updated on RERA: ${formatAsOf(inv.asOf)}`
+            : "Update date not available"}
+          {stale && (
+            <Badge variant="destructive">{Math.floor(age! / 12)}+ yr old</Badge>
+          )}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        <Progress value={sold}>
+          <ProgressLabel>{sold}% booked</ProgressLabel>
+          <ProgressValue>
+            {() => `${inv.booked} of ${inv.total} units`}
+          </ProgressValue>
+        </Progress>
+        <dl className="grid grid-cols-3 gap-4">
+          <Row label="Total">{inv.total}</Row>
+          <Row label="Booked">{inv.booked}</Row>
+          <Row label="Unbooked">{inv.unbooked}</Row>
+        </dl>
+        {inv.blocks.length > 1 && (
+          <>
+            <Separator />
+            <ul className="flex flex-col gap-1.5 text-sm">
+              {inv.blocks.map((b) => (
+                <li
+                  key={b.name}
+                  className="flex items-center justify-between gap-2"
+                >
+                  <span className="text-muted-foreground">Block {b.name}</span>
+                  <span className="tabular-nums">
+                    {b.booked} booked · {b.unbooked} unbooked
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+        <p className="text-xs text-muted-foreground">
+          Booked units as reported by the promoter in their latest quarterly
+          filing on GujRERA. Not live sales data.
+        </p>
+      </CardContent>
+    </Card>
+  );
+}
+
+/** One large photo with a thumbnail strip. The large photo opens the full file. */
+function Gallery({
+  name,
+  uids,
+  onBroken,
+}: {
+  name: string;
+  uids: string[];
+  onBroken: (uid: string) => void;
+}) {
+  const [active, setActive] = useState<string | null>(null);
+  const main = active && uids.includes(active) ? active : uids[0]!;
+  return (
+    <div className="flex min-w-0 flex-col gap-2 lg:col-span-3">
+      <a
+        href={photoUrl(main)}
+        target="_blank"
+        rel="noreferrer"
+        className={cn("block overflow-hidden border bg-muted", MEDIA_HEIGHT)}
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={photoUrl(main)}
+          alt={name}
+          className="size-full object-cover"
+          onError={() => onBroken(main)}
+        />
+      </a>
+      {uids.length > 1 && (
+        <div className="flex gap-2 overflow-x-auto pb-1">
+          {uids.map((u, i) => (
+            <button
+              key={u}
+              type="button"
+              aria-label={`Show photo ${i + 1}`}
+              aria-current={u === main}
+              onClick={() => setActive(u)}
+              className={cn(
+                "h-16 w-24 shrink-0 overflow-hidden border bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                u === main && "ring-2 ring-primary",
+              )}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={photoUrl(u)}
+                alt=""
+                loading="lazy"
+                className="size-full object-cover"
+                onError={() => onBroken(u)}
+              />
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Photos and map side by side. Either one takes the full width when the other has nothing to show. */
+function Hero({
+  basic,
+  detail,
+  photosPending,
+  loc,
+}: {
+  basic: ProjectBasic;
+  /** Site photos, signed-in users only. */
+  detail: ProjectDetail | null | undefined;
+  /** The full photo list may still arrive, so keep room for it when there is no cover to show yet. */
+  photosPending: boolean;
+  loc: (Property & { lat: number; lng: number }) | null;
+}) {
+  const [broken, setBroken] = useState<Set<string>>(new Set());
+  const all = detail?.photos?.length
+    ? detail.photos
+    : basic.coverUid
+      ? [basic.coverUid]
+      : [];
+  const uids = all.filter((u) => !broken.has(u));
+  const showPhotos = uids.length > 0 || photosPending;
+  const address = `${basic.project.address ?? "Address not listed"}${basic.pinCode ? ` – ${basic.pinCode}` : ""}`;
+
+  return (
+    <div className="grid grid-cols-1 gap-4 lg:col-span-2 lg:grid-cols-5">
+      {uids.length > 0 ? (
+        <Gallery
+          name={basic.project.name}
+          uids={uids}
+          onBroken={(u) => setBroken((b) => new Set(b).add(u))}
+        />
+      ) : (
+        photosPending && (
+          <Skeleton className={cn("lg:col-span-3", MEDIA_HEIGHT)} />
+        )
+      )}
+      <div
+        className={cn(
+          "flex min-w-0 flex-col gap-2",
+          showPhotos ? "lg:col-span-2" : "lg:col-span-5",
+        )}
+      >
+        {loc ? (
+          <div className={cn("isolate overflow-hidden border", MEDIA_HEIGHT)}>
+            <LocationMap p={loc} polygon={basic.polygon} />
+          </div>
+        ) : (
+          <Empty className={cn("border", MEDIA_HEIGHT)}>
+            <EmptyHeader>
+              <EmptyTitle>No map location</EmptyTitle>
+              <EmptyDescription>
+                GujRERA has no location data for this project.
+              </EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        )}
+        <div className="flex items-start justify-between gap-3">
+          <p className="flex min-w-0 gap-1.5 text-sm">
+            <MapPinIcon
+              className="mt-0.5 size-3.5 shrink-0 text-muted-foreground"
+              aria-hidden
+            />
+            {address}
+          </p>
+          {loc && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="shrink-0"
+              nativeButton={false}
+              render={
+                <a
+                  href={`https://www.google.com/maps/dir/?api=1&destination=${loc.lat},${loc.lng}`}
+                  target="_blank"
+                  rel="noreferrer"
+                />
+              }
+            >
+              <NavigationIcon data-icon="inline-start" />
+              Directions
+            </Button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Fact({
+  label,
+  value,
+  hint,
+  badge,
+  primary,
+}: {
+  label: string;
+  value: string;
+  hint?: string;
+  badge?: React.ReactNode;
+  primary?: boolean;
+}) {
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd
+        className={cn(
+          "text-sm font-semibold tabular-nums",
+          primary && "text-primary",
+        )}
+      >
+        {value}
+      </dd>
+      {hint && <dd className="text-xs text-muted-foreground">{hint}</dd>}
+      {badge && <dd>{badge}</dd>}
+    </div>
+  );
+}
+
+/** The six numbers a buyer checks first. */
+function KeyFacts({ basic }: { basic: ProjectBasic }) {
+  const unit = useAreaUnit();
+  const { project: p, possession, progress, inventory: inv } = basic;
+  const { short } = AREA_UNIT_INFO[unit];
+
+  const [cost1, cost2] = p.costRange;
+  const [area1, area2] = p.areaRange;
+  const perArea = pricePerArea(p, unit);
+  const size =
+    area1 == null && area2 == null
+      ? "—"
+      : area1 === area2
+        ? formatArea(area1, unit)
+        : `${formatArea(area1, unit, false)} – ${formatArea(area2, unit)}`;
+
+  const built = progress?.overall ?? null;
+  const elapsed = progress?.timeElapsed ?? null;
+  const ahead = built != null && elapsed != null ? built >= elapsed : null;
+  const sold = soldPercent(inv ?? undefined);
+  const overdue = !!inv?.asOf && monthsSince(inv.asOf) >= OVERDUE_AFTER_MONTHS;
+
+  return (
+    <Card className="lg:col-span-2">
+      <CardContent>
+        <dl className={FACTS_GRID}>
+          <Fact
+            label="Price"
+            primary
+            value={
+              cost1 === cost2
+                ? inrCompact(cost1)
+                : `${inrCompact(cost1)} – ${inrCompact(cost2)}`
+            }
+            hint={
+              perArea != null
+                ? `≈ ₹${perArea.toLocaleString("en-IN")}/${short} (estimate)`
+                : undefined
+            }
+          />
+          <Fact label="Unit size" value={size} />
+          <Fact
+            label="Possession"
+            value={possession ? fmtDate(possession.date) : "—"}
+            hint={possession ? "RERA deadline" : undefined}
+            badge={
+              possession?.extended ? (
+                <Badge variant="destructive">Extended</Badge>
+              ) : undefined
+            }
+          />
+          <Fact
+            label="Construction"
+            value={built != null ? `${Math.round(built * 10) / 10}%` : "—"}
+            hint={built == null ? "Not available yet" : undefined}
+            badge={
+              ahead == null ? undefined : (
+                <Badge variant={ahead ? "secondary" : "destructive"}>
+                  {ahead ? "On schedule" : "Behind schedule"}
+                </Badge>
+              )
+            }
+          />
+          <Fact
+            label="Booked"
+            value={sold != null ? `${sold}%` : "—"}
+            hint={
+              inv && sold != null
+                ? `${inv.booked} of ${inv.total} units`
+                : undefined
+            }
+          />
+          <Fact
+            label="RERA update"
+            value={inv?.asOf ? formatAsOf(inv.asOf) : "—"}
+            badge={
+              overdue ? (
+                <Badge variant="destructive">Over 2 years old</Badge>
+              ) : undefined
+            }
+          />
+        </dl>
+      </CardContent>
+    </Card>
+  );
+}
+
+/** Only what a buyer should not miss. Nothing renders when all is well. */
+function Warnings({
+  basic,
+  detail,
+}: {
+  basic: ProjectBasic;
+  detail: ProjectDetail | null | undefined;
+}) {
+  const items: { title: string; text: string }[] = [];
+  const overdue =
+    detail?.quarters.filter((q) => q.status === "overdue").length ?? 0;
+  if (overdue > 0) {
+    items.push({
+      title: `${overdue} quarterly filing${overdue > 1 ? "s" : ""} overdue`,
+      text: "The promoter has not filed these updates with RERA. See Progress & RERA.",
+    });
+  }
+  if (basic.possession?.extended) {
+    items.push({
+      title: "Deadline extended",
+      text: `The RERA completion deadline was extended to ${fmtDate(basic.possession.date)}.`,
+    });
+  }
+  const asOf = basic.inventory?.asOf;
+  if (asOf && monthsSince(asOf) >= OVERDUE_AFTER_MONTHS) {
+    items.push({
+      title: "Old data",
+      text: `The last RERA update was on ${formatAsOf(asOf)}, so booking figures may be out of date.`,
+    });
+  }
+  if (items.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-2 lg:col-span-2">
+      {items.map((w) => (
+        <Alert key={w.title} variant="destructive">
+          <TriangleAlertIcon />
+          <AlertTitle>{w.title}</AlertTitle>
+          <AlertDescription>{w.text}</AlertDescription>
+        </Alert>
+      ))}
+    </div>
+  );
+}
+
+function RegistrationCard({ basic }: { basic: ProjectBasic }) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Registration</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <dl className="flex flex-col gap-4">
+          <Row label="Registration period">{basic.period ?? "—"}</Row>
+          {basic.description && (
+            <Row label="Description">{basic.description}</Row>
+          )}
+        </dl>
+      </CardContent>
+    </Card>
+  );
+}
+
+function RegNumber({ regNo }: { regNo: string }) {
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(regNo);
+      toast.success("RERA number copied");
+    } catch {
+      toast.error("Could not copy the RERA number");
+    }
+  };
+  return (
+    <div className="flex items-center gap-1">
+      <span className="min-w-0 break-all font-mono text-xs">{regNo}</span>
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        aria-label="Copy RERA number"
+        onClick={copy}
+      >
+        <CopyIcon />
+      </Button>
+    </div>
+  );
+}
+
+function Loaded({ basic }: { basic: ProjectBasic }) {
+  const router = useRouter();
+  const p = basic.project;
+  const color = colorFor(p.projectType);
+  const { auth, detail, refreshing, refreshFailed } = useDetail(p);
+  const locked = auth === "signed-out";
+  const loc = hasLocation(p) && !basic.badCoordinates ? p : null;
+  return (
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 p-4">
+      <Button
+        variant="ghost"
+        size="sm"
+        className="self-start"
+        // Opened directly (a shared link) there is nothing to go back to.
+        onClick={() =>
+          window.history.length > 1 ? router.back() : router.push("/")
+        }
+      >
+        <ArrowLeftIcon data-icon="inline-start" />
+        Back
+      </Button>
+
+      <header className="flex flex-wrap items-start justify-between gap-3 max-md:flex-nowrap">
+        <div className="flex min-w-0 flex-col gap-2">
+          <h1 className="text-2xl font-semibold break-words max-md:text-xl">{p.name}</h1>
+          <p className="text-sm text-muted-foreground">
+            {p.promoter ?? "Promoter not listed"}
+          </p>
+          <RegNumber regNo={basic.regNo} />
+          <div className="flex flex-wrap gap-1.5">
+            <Badge variant="outline">
+              <TypeDot color={color} />
+              {p.projectType ?? "Unknown type"}
+            </Badge>
+            {basic.promoterType && (
+              <Badge variant="secondary">{basic.promoterType}</Badge>
+            )}
+            <Badge variant="secondary">GujRERA</Badge>
+          </div>
+        </div>
+        <SaveButton projectId={p.id} labelled />
+      </header>
+
+      {(refreshing || (refreshFailed && detail)) && (
+        <p
+          role="status"
+          aria-live="polite"
+          className="flex items-center gap-2 text-xs text-muted-foreground"
+        >
+          {refreshing ? (
+            <>
+              <Loader2Icon className="size-3 animate-spin" />
+              Fetching latest from GujRERA…
+            </>
+          ) : (
+            `Could not refresh. Showing the copy saved on ${fmtDate(detail?.fetchedAt)}.`
+          )}
+        </p>
+      )}
+
+      <Tabs defaultValue="summary" className="gap-0">
+        <TabsList className="w-full sm:w-fit max-md:group-data-horizontal/tabs:h-10">
+          <TabsTrigger value="summary">Summary</TabsTrigger>
+          <TabsTrigger value="progress">
+            <span className="sm:hidden">Progress</span>
+            <span className="max-sm:hidden">Progress & RERA</span>
+          </TabsTrigger>
+          <TabsTrigger value="promoters">Promoters</TabsTrigger>
+          <TabsTrigger value="documents">Documents</TabsTrigger>
+        </TabsList>
+        <TabsContent value="summary" className={PANEL}>
+          <Hero
+            basic={basic}
+            detail={detail}
+            photosPending={auth !== "signed-out" && detail === undefined}
+            loc={loc}
+          />
+          <KeyFacts basic={basic} />
+          <Warnings basic={basic} detail={detail} />
+          <UnitsCard inv={basic.inventory ?? undefined} />
+          {locked ? <LoginPrompt /> : <SummaryExtras d={detail} />}
+
+          {/* Nearby places: not needed for now. Uncomment (and the import above) to bring it back.
+          {loc && <NearbyCard id={p.id} point={loc} />}
+          */}
+
+          <p className="text-xs text-muted-foreground lg:col-span-2">
+            Source: Gujarat RERA public portal
+          </p>
+        </TabsContent>
+        <TabsContent value="progress" className={PANEL}>
+          {locked ? <LoginPrompt /> : <ProgressTab d={detail} p={p} />}
+        </TabsContent>
+        <TabsContent value="promoters" className={PANEL}>
+          {locked ? <LoginPrompt /> : <PromotersTab d={detail} />}
+        </TabsContent>
+        <TabsContent value="documents" className={PANEL}>
+          {locked ? <LoginPrompt /> : <DocumentsTab d={detail} />}
+          <RegistrationCard basic={basic} />
+          {!locked && detail && <BankCard d={detail} />}
+        </TabsContent>
+      </Tabs>
+    </div>
+  );
+}
+
+/** The same shape as the Summary tab, so nothing jumps when the project arrives. */
+function PageSkeleton() {
+  return (
+    <div
+      className="mx-auto flex w-full max-w-6xl flex-col gap-4 p-4"
+      aria-busy="true"
+    >
+      <span role="status" className="sr-only">
+        Loading project…
+      </span>
+      <Skeleton className="h-7 w-20" />
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-1 flex-col gap-2">
+          <Skeleton className="h-8 w-2/3 max-w-md" />
+          <Skeleton className="h-4 w-48" />
+          <Skeleton className="h-6 w-72 max-w-full" />
+          <div className="flex gap-1.5">
+            <Skeleton className="h-5 w-32" />
+            <Skeleton className="h-5 w-16" />
+          </div>
+        </div>
+        <Skeleton className="h-7 w-20" />
+      </div>
+      <div>
+        <Skeleton className="h-8 w-full sm:w-96" />
+        <div className={PANEL}>
+          <div className="grid grid-cols-1 gap-4 lg:col-span-2 lg:grid-cols-5">
+            <Skeleton className={cn("lg:col-span-3", MEDIA_HEIGHT)} />
+            <div className="flex flex-col gap-2 lg:col-span-2">
+              <Skeleton className={MEDIA_HEIGHT} />
+              <Skeleton className="h-7 w-full" />
+            </div>
+          </div>
+          <Card className="lg:col-span-2">
+            <CardContent className={FACTS_GRID}>
+              {Array.from({ length: 6 }, (_, i) => (
+                <div key={i} className="flex flex-col gap-1">
+                  <Skeleton className="h-3.5 w-16" />
+                  <Skeleton className="h-5 w-24 max-w-full" />
+                  <Skeleton className="h-3.5 w-20" />
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+          <CardSkeleton rows={3} />
+          <CardSkeleton rows={3} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function ProjectDetails({ id }: { id: number }) {
+  const q = useQuery({
+    ...trpc.rera.basic.queryOptions({ id }),
+    staleTime: 5 * 60_000,
+    retry: (count, error) => error.data?.code !== "NOT_FOUND" && count < 2,
+  });
+  if (q.isPending) return <PageSkeleton />;
+  if (!q.data) {
+    return (
+      <Empty>
+        <EmptyHeader>
+          <EmptyTitle>Project not available</EmptyTitle>
+          <EmptyDescription>
+            {q.error?.message ?? "This project could not be loaded."}
+          </EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    );
+  }
+  return <Loaded key={id} basic={q.data} />;
+}

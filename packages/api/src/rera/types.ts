@@ -1,0 +1,341 @@
+/** DTOs shared by the server and the web app. Dates are ISO (YYYY-MM-DD) strings. */
+
+export type Property = {
+  id: number;
+  name: string;
+  regNo: string;
+  promoter: string | null;
+  promoterType: string | null;
+  projectType: string | null;
+  description: string | null;
+  address: string | null;
+  pinCode: string | null;
+  /** GujRERA file id of the project cover image, if any. */
+  imageUid: string | null;
+  period: string | null;
+  areaRange: [number | null, number | null];
+  costRange: [number | null, number | null];
+  /** Null when GujRERA has no map location for the project. */
+  lat: number | null;
+  lng: number | null;
+  badCoordinates: boolean;
+  polygon: [number, number][] | null;
+  source: "gujrera";
+};
+
+export type Inventory = {
+  total: number;
+  booked: number;
+  unbooked: number;
+  /** ISO date of the promoter's latest quarterly filing, or null if unknown. */
+  asOf: string | null;
+  blocks: { name: string; booked: number; unbooked: number }[];
+};
+
+/** Lean project record for the map and sidebar list. Everything else loads on demand via `rera.detail`. */
+export type MapProject = {
+  id: number;
+  name: string;
+  promoter: string | null;
+  projectType: string | null;
+  address: string | null;
+  /** Null when the project has no usable map location. It still appears in search and lists. */
+  lat: number | null;
+  lng: number | null;
+  areaRange: [number | null, number | null];
+  costRange: [number | null, number | null];
+};
+
+export const KNOWN_TYPES = [
+  "Residential/Group Housing",
+  "Mixed Development",
+  "Commercial",
+  "Plotted Development",
+] as const;
+export const OTHER_TYPE = "Other";
+export const typeKey = (projectType: string | null) =>
+  projectType && (KNOWN_TYPES as readonly string[]).includes(projectType)
+    ? projectType
+    : OTHER_TYPE;
+
+/** How long a project's saved detail counts as fresh. Promoters file about once a quarter, so daily would mostly refetch the same data. */
+export const DETAIL_REFRESH_DAYS = 7;
+
+/** "Recent" means the promoter's latest RERA filing is from 2025 or later. */
+export const RECENT_FROM = "2025-01-01";
+
+/** Estimated ₹ per m² outside this range (₹100 to ₹50,000 per sq ft) comes from bad data, so it is not shown. */
+export const MIN_RATE_PER_SQM = 1076;
+export const MAX_RATE_PER_SQM = 538195;
+
+/** The sidebar's filters. A range matches when any of a project's units could fall inside it. */
+export type ProjectCriteria = {
+  /** Empty means every type. */
+  types: string[];
+  budgetMin: number | null;
+  budgetMax: number | null;
+  sizeMinM2: number | null;
+  sizeMaxM2: number | null;
+  /** RERA deadline in this year or earlier. */
+  possessionByYear: number | null;
+  hideFullyBooked: boolean;
+  recentOnly: boolean;
+};
+
+export type SearchInput = {
+  /** Map viewport. Ignored when `query` is set, so a search finds projects anywhere. */
+  bbox?: { south: number; north: number; west: number; east: number };
+  query?: string;
+  zoom: number;
+  criteria: ProjectCriteria;
+  /** A phone asking: switch to grouped counts sooner. */
+  compact?: boolean;
+};
+
+export type Bounds = {
+  south: number;
+  north: number;
+  west: number;
+  east: number;
+};
+
+/** Several projects shown as one count, when too many are in view to draw separately. */
+export type MapCluster = {
+  key: string;
+  count: number;
+  lat: number;
+  lng: number;
+  bounds: Bounds;
+  /** Set when the group holds a single project, which can then be drawn and picked like any other. */
+  projectId: number | null;
+  projectType: string | null;
+};
+
+export type SearchResult = {
+  /** Projects to draw, or empty when `clusters` stands in for them. */
+  markers: MapProject[];
+  /** Grouped counts, when too many projects match to draw one by one. */
+  clusters: MapCluster[];
+  /** Unit counts for the returned markers (block breakdown comes with `rera.detail`). */
+  inventory: Record<string, Inventory>;
+  /** Outlines for markers in the viewport, only when zoomed in far enough. */
+  polygons: Record<string, [number, number][]>;
+  /** Totals over the whole scope (viewport or search). `matching` and `unlocated` are after the filters. */
+  counts: {
+    total: number;
+    matching: number;
+    unlocated: number;
+    byType: Record<string, number>;
+  };
+  /** The area holding every filtered project on the map. */
+  bounds: Bounds | null;
+  /** Projects with unusable coordinates, never shown on the map. */
+  flagged: number;
+  /** Nothing matched exactly, so these are the closest spellings (needs the pg_trgm extension). */
+  closeMatch: boolean;
+};
+
+export const LIST_SORTS = [
+  "relevance",
+  "cost-asc",
+  "cost-desc",
+  "ppsf-asc",
+  "ppsf-desc",
+  "sold-desc",
+  "sold-asc",
+] as const;
+export type ListSort = (typeof LIST_SORTS)[number];
+
+/** One page of the sidebar list. */
+export type ProjectListPage = {
+  items: MapProject[];
+  inventory: Record<string, Inventory>;
+  /** Pass back to get the next page. Null on the last one. */
+  nextOffset: number | null;
+};
+
+/** A user's saved projects, newest save first. */
+export type SavedProjects = Pick<
+  SearchResult,
+  "markers" | "inventory" | "polygons"
+>;
+
+/** Saved facts about a project. Public: needs no login and no per-project GujRERA call. */
+export type ProjectBasic = {
+  project: MapProject;
+  polygon: [number, number][];
+  badCoordinates: boolean;
+  regNo: string;
+  promoterType: string | null;
+  pinCode: string | null;
+  period: string | null;
+  description: string | null;
+  coverUid: string | null;
+  /** Latest unit counts with the per-block breakdown. */
+  inventory: Inventory | null;
+  /** The promoter's RERA completion deadline (ISO). Known for most projects, from the bulk list if not from detail. */
+  possession: { date: string; extended: boolean } | null;
+  /** Latest filed progress. Null until someone signed in has opened the project once. */
+  progress: { overall: number | null; timeElapsed: number | null } | null;
+};
+
+/** A place from the map's place search. `bounds` is the area to frame on the map. */
+export type PlaceSuggestion = {
+  id: string;
+  name: string;
+  kind: string;
+  /** Nearest city or town. */
+  context: string | null;
+  lat: number;
+  lng: number;
+  bounds: { south: number; north: number; west: number; east: number };
+};
+
+export type PlaceSearchResult = {
+  places: PlaceSuggestion[];
+  /** Nothing matched as typed, so these are the closest spellings. */
+  closeMatch: boolean;
+};
+
+/** What a signed-in user gets. `needsRefresh` tells their browser to fetch from GujRERA and submit. */
+export type DetailView = {
+  detail: ProjectDetail | null;
+  needsRefresh: boolean;
+};
+
+export type Professional = {
+  name: string;
+  reg: string | null;
+  years: string | null;
+  address: string | null;
+};
+export type Stage = {
+  label: string;
+  done: number;
+  start: string | null;
+  end: string | null;
+};
+export type Amenity = { label: string; planned: boolean; done: number };
+export type QuarterStatus = "submitted" | "overdue" | "upcoming" | "skipped";
+export type Quarter = {
+  name: string;
+  period: string;
+  due: string | null;
+  submitted: string | null;
+  status: QuarterStatus;
+};
+export type Filing = {
+  type: string;
+  date: string | null;
+  architect: string | null;
+  engineer: string | null;
+  ca: string | null;
+  form8: string | null;
+};
+export type DocLink = { label: string; uid: string };
+export type UnitRow = {
+  block: string;
+  flat: string;
+  usage: string;
+  carpet: number | null;
+  extra: number | null;
+  booked: boolean;
+  agreementDate: string | null;
+};
+
+export type ProjectDetail = {
+  /** When this copy was fetched from GujRERA. */
+  fetchedAt: string;
+  status: string | null;
+  authority: string | null;
+  approvedDate: string | null;
+  start: string | null;
+  end: string | null;
+  extendedEnd: string | null;
+  affordable: string | null;
+  blockCount: number | null;
+  land: {
+    total: number | null;
+    open: number | null;
+    covered: number | null;
+    carpet: number | null;
+  };
+  cost: { land: number | null; estimated: number | null; total: number | null };
+  coveredParking: number | null;
+  certificateUid: string | null;
+  amenities: Amenity[];
+  collectionBank: {
+    bank: string;
+    branch: string | null;
+    ifsc: string | null;
+    name: string | null;
+    account: string | null;
+  } | null;
+  reraAccount: {
+    deposit: number | null;
+    withdrawal: number | null;
+    balance: number | null;
+    to: string | null;
+  } | null;
+  promoter: {
+    name: string | null;
+    type: string | null;
+    address: string | null;
+    incorporated: string | null;
+    registered: string | null;
+    status: string | null;
+    partners: string[];
+    signatory: string | null;
+  } | null;
+  architects: Professional[];
+  engineers: Professional[];
+  contractors: Professional[];
+  agents: Professional[];
+  previous: { name: string; status: string | null; address: string | null }[];
+  scores: {
+    overall: number | null;
+    architect: number | null;
+    engineer: number | null;
+    timeElapsed: number | null;
+    label: string | null;
+  } | null;
+  trend: { label: string; value: number }[];
+  blocks: {
+    name: string;
+    progress: number | null;
+    start: string | null;
+    end: string | null;
+    stages: Stage[];
+  }[];
+  commonProgress: number | null;
+  finance: {
+    estimated: number;
+    incurred: number;
+    workDone: number | null;
+    asOf: string | null;
+  } | null;
+  quarters: Quarter[];
+  status_rows: {
+    type: string;
+    number: string;
+    date: string | null;
+    status: string | null;
+  }[];
+  annual: {
+    year: string;
+    status: string | null;
+    submittedOn: string | null;
+    pdf: string | null;
+  }[];
+  filings: Filing[];
+  docs: DocLink[];
+  permissions: {
+    block: string;
+    date: string | null;
+    number: string | null;
+    pdf: string | null;
+  }[];
+  units: UnitRow[];
+  /** GujRERA file ids: cover image first, then per-block site photos. */
+  photos: string[];
+};

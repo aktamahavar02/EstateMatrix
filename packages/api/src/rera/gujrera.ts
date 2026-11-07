@@ -1,0 +1,107 @@
+/**
+ * The only place that talks to gujrera.gujarat.gov.in. Runs in a signed-in user's browser and in the bulk
+ * fetch scripts. Never on the deployed server: GujRERA drops connections from Vercel's network.
+ */
+export const BASE = "https://gujrera.gujarat.gov.in/";
+
+const inBrowser = typeof window !== "undefined";
+
+/** Browsers refuse to set most of these, and non-safelisted headers would force a preflight on every GET. */
+function headersFor(method: string): Record<string, string> {
+  if (inBrowser) return method === "POST" ? { "Content-Type": "application/json" } : {};
+  return {
+    "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:159.0) Gecko/20100101 Firefox/159.0",
+    Accept: "application/json, text/plain, */*",
+    "Content-Type": "application/json",
+    Origin: "https://gujrera.gujarat.gov.in",
+    Referer: "https://gujrera.gujarat.gov.in/",
+  };
+}
+
+/**
+ * After a TCP connect timeout, GujRERA is unreachable from this network (it can drop traffic from cloud
+ * IP ranges). Skip further calls for a few minutes instead of making each request wait ~30s to fail.
+ */
+let blockedUntil = 0;
+
+/** Sees every successful response. The bulk scripts use it to keep the raw JSON; the browser never sets it. */
+type ResponseSink = (path: string, body: unknown, json: unknown) => void;
+let sink: ResponseSink | null = null;
+export const setResponseSink = (fn: ResponseSink | null) => {
+  sink = fn;
+};
+const BLOCK_MS = 5 * 60 * 1000;
+export const gujreraBlocked = () => Date.now() < blockedUntil;
+
+/** Time spent waiting between retries, for the bulk scripts' progress lines. */
+let retryWaitMs = 0;
+export const totalRetryWaitMs = () => retryWaitMs;
+
+/** Requests sent to GujRERA, each retry included, for the bulk scripts' progress lines. */
+let apiCalls = 0;
+export const totalApiCalls = () => apiCalls;
+
+/** A ceiling on requests open at once, for the bulk scripts. A browser fetches one project and needs none. */
+let maxInFlight = Number.POSITIVE_INFINITY;
+let inFlight = 0;
+const waiting: (() => void)[] = [];
+export const setMaxInFlight = (n: number) => {
+  maxInFlight = n;
+};
+async function acquire() {
+  if (inFlight >= maxInFlight) await new Promise<void>((resolve) => waiting.push(resolve));
+  else inFlight++;
+}
+function release() {
+  // A waiting request takes over this slot, so the count stays the same.
+  const next = waiting.shift();
+  if (next) next();
+  else inFlight--;
+}
+
+async function call<T>(path: string, init: RequestInit, attempts: number): Promise<T | null> {
+  if (gujreraBlocked()) return null;
+  for (let i = 0; i < attempts; i++) {
+    try {
+      await acquire();
+      let json: T;
+      try {
+        apiCalls++;
+        const res = await fetch(BASE + path, { ...init, headers: headersFor(init.method ?? "GET"), signal: AbortSignal.timeout(20_000) });
+        if (res.status >= 500 || res.status === 404) return null; // "No value present": project has no such data
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        json = (await res.json()) as T;
+      } finally {
+        release();
+      }
+      try {
+        sink?.(path, init.body ? JSON.parse(String(init.body)) : undefined, json);
+      } catch (e) {
+        console.warn(`[gujrera] could not archive ${path}: ${(e as Error).message}`);
+      }
+      return json;
+    } catch (e) {
+      const code = (e as { cause?: { code?: string } }).cause?.code;
+      if (code === "UND_ERR_CONNECT_TIMEOUT") {
+        if (!gujreraBlocked()) console.warn(`[gujrera] unreachable (connect timeout), pausing calls for 5 min`);
+        blockedUntil = Date.now() + BLOCK_MS;
+        return null;
+      }
+      if (i === attempts - 1) {
+        // Node's fetch hides the real reason in `cause` (ETIMEDOUT, ECONNRESET, ENOTFOUND, ...).
+        const cause = (e as { cause?: { code?: string; message?: string } }).cause;
+        console.warn(`[gujrera] failed ${path}: ${(e as Error).message}${cause ? ` (${cause.code ?? cause.message})` : ""}`);
+        return null;
+      }
+      const wait = 500 * (i + 1);
+      retryWaitMs += wait;
+      if (!inBrowser) console.warn(`[gujrera] retrying ${path} in ${wait / 1000}s (attempt ${i + 2} of ${attempts})`);
+      await new Promise((r) => setTimeout(r, wait));
+    }
+  }
+  return null;
+}
+
+export const gget = <T = any>(path: string, attempts = 3) => call<T>(path, { method: "GET" }, attempts);
+export const gpost = <T = any>(path: string, body: unknown, attempts = 3) =>
+  call<T>(path, { method: "POST", body: JSON.stringify(body) }, attempts);

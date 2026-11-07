@@ -1,0 +1,427 @@
+"use client";
+import { Badge } from "@niveshghar/ui/components/badge";
+import { Button } from "@niveshghar/ui/components/button";
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useQuery,
+} from "@tanstack/react-query";
+import {
+  ListIcon,
+  Loader2Icon,
+  LocateFixedIcon,
+  MapIcon,
+  PanelLeftIcon,
+  SlidersHorizontalIcon,
+} from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+
+import { authClient } from "@/lib/auth-client";
+import { trpc } from "@/utils/trpc";
+
+import {
+  hasLocation,
+  PAGE_SIZE,
+  type SortKey,
+  sortProperties,
+} from "./constants";
+import {
+  activeFilterCount,
+  EMPTY_FILTERS,
+  type FilterState,
+  toCriteria,
+} from "./filters";
+import {
+  patchSlot,
+  readPendingPlace,
+  readPreferences,
+  readSlot,
+  savePreferences,
+  scopeFor,
+  setPendingPlace,
+} from "./map-state";
+import MobileSearch from "./mobile-search";
+import PlaceSearch, { type Place } from "./place-search";
+import { boundsOf } from "@/components/map/geo";
+
+import PropertyMap, { type MapPick } from "./property-map";
+import PropertyPreview from "./property-preview";
+import PropertySidebar from "./property-sidebar";
+import { useAreaUnit } from "./use-area-unit";
+import { useDebounced } from "./use-debounced";
+import { useMyLocation } from "./use-my-location";
+
+type View = {
+  zoom: number;
+  bbox: { south: number; north: number; west: number; east: number };
+};
+
+/** Until the map reports its first view. */
+const START_ZOOM = 14;
+
+export default function PropertyExplorer({
+  mode,
+  q,
+}: {
+  mode: "map" | "saved";
+  q: string;
+}) {
+  const router = useRouter();
+  const savedMode = mode === "saved";
+  // The whole map with no search: the server sends only what is in view, so ask again when it moves.
+  const browsing = !savedMode && !q;
+  const { data: session, isPending: sessionPending } = authClient.useSession();
+  const signedIn = !!session;
+  const [draft, setDraft] = useState(q);
+  // This component only runs in the browser (see property-map-loader), so storage is safe to read here.
+  const [remembered] = useState(readPreferences);
+  const [collapsed, setCollapsed] = useState(remembered.collapsed);
+  // Phones show the list or the map, not both. Saved projects start on the list, the map on the map.
+  const [mobileList, setMobileList] = useState(savedMode);
+  // Decides how many markers the server sends. It only needs reading once: a phone stays a phone.
+  const [compact] = useState(
+    () => window.matchMedia("(max-width: 767px)").matches,
+  );
+  const [sort, setSort] = useState<SortKey>(remembered.sort);
+  const [panelOpen, setPanelOpen] = useState(remembered.panelOpen);
+  const [filters, setFilters] = useState<FilterState>(remembered.filters);
+  const unit = useAreaUnit();
+  const [view, setView] = useState<View | null>(null);
+  const debouncedView = useDebounced(view, 300);
+  const scope = scopeFor(mode, q);
+  const [selectedId, setSelectedId] = useState(
+    () => readSlot(scope).selectedId ?? null,
+  );
+  const [focus, setFocus] = useState<{ lat: number; lng: number } | null>(null);
+  // The last project picked: it may be in neither the page of the list nor the map's groups.
+  const [picked, setPicked] = useState<MapPick | null>(null);
+  const [place, setPlace] = useState<Place | null>(null);
+  // "Show more" is per search: a new search starts again at the first page.
+  const [pages, setPages] = useState({ scope: "", count: 1 });
+
+  useEffect(() => {
+    savePreferences({ collapsed, sort, panelOpen, filters });
+  }, [collapsed, sort, panelOpen, filters]);
+
+  // Each search, the whole map and the Saved tab keep their own open project.
+  useEffect(() => setSelectedId(readSlot(scope).selectedId ?? null), [scope]);
+
+  // A place belongs to the open map. Coming back to it from a search must not fly there again,
+  // unless one was picked on the way here.
+  useEffect(() => setPlace(readPendingPlace()), [scope]);
+
+  // The URL owns the search, so back, forward and shared links land on the same results.
+  useEffect(() => setDraft(q), [q]);
+
+  const scoped = {
+    ...(browsing ? { bbox: debouncedView?.bbox } : { query: q }),
+    criteria: toCriteria(filters, unit),
+  };
+  const search = useQuery({
+    // A search is not tied to the viewport, but its groups still depend on the zoom.
+    ...trpc.rera.search.queryOptions({
+      ...scoped,
+      zoom: debouncedView?.zoom ?? START_ZOOM,
+      compact,
+    }),
+    enabled: !savedMode && (!browsing || !!debouncedView),
+    placeholderData: keepPreviousData, // keep the old markers on screen while the next results load
+    staleTime: 60_000,
+  });
+  const list = useInfiniteQuery({
+    ...trpc.rera.list.infiniteQueryOptions(
+      { ...scoped, sort },
+      {
+        getNextPageParam: (last) => last.nextOffset,
+        placeholderData: keepPreviousData,
+        staleTime: 60_000,
+      },
+    ),
+    enabled: !savedMode && (!browsing || !!debouncedView),
+  });
+  const savedQuery = useQuery({
+    ...trpc.rera.saved.queryOptions(),
+    enabled: savedMode && signedIn,
+  });
+  const data = search.data;
+  const needsLogin = savedMode && !sessionPending && !signedIn;
+  const savedData = signedIn ? savedQuery.data : undefined;
+  const updating = savedMode
+    ? savedQuery.isFetching
+    : search.isFetching ||
+      (list.isFetching && !list.isFetchingNextPage) ||
+      (browsing && view !== debouncedView);
+  const listPages = list.data?.pages ?? [];
+  const inventory = savedMode
+    ? (savedData?.inventory ?? {})
+    : Object.assign(
+        {},
+        data?.inventory,
+        ...listPages.map((page) => page.inventory),
+      );
+  const failure = savedMode ? savedQuery.error : (search.error ?? list.error);
+  const error = failure ? failure.message : null;
+  const loading = savedMode
+    ? !needsLogin && !savedData && !error
+    : (!data || !list.data) && !error;
+
+  // Saved projects are all in the browser, so the search box filters them as you type.
+  const needle = draft.trim().toLowerCase();
+  const savedMarkers = savedData?.markers ?? [];
+  const savedResults = sortProperties(
+    savedMarkers.filter(
+      (p) =>
+        !needle ||
+        [p.name, p.promoter, p.address].some((f) =>
+          f?.toLowerCase().includes(needle),
+        ),
+    ),
+    sort,
+    inventory,
+  );
+  const listItems = listPages.flatMap((page) => page.items);
+  // The server sorts and pages the map's list. Saved projects are few and all in the browser already.
+  const savedShown = PAGE_SIZE * (pages.scope === scope ? pages.count : 1);
+  const results = savedMode ? savedResults.slice(0, savedShown) : listItems;
+  const matching = savedMode
+    ? savedResults.length
+    : (data?.counts.matching ?? 0);
+  const markers = savedMode ? savedResults : (data?.markers ?? []);
+  const typeCounts = new Map(Object.entries(data?.counts.byType ?? {}));
+
+  const select = (p: MapPick) => {
+    setSelectedId(p.id);
+    setPicked(p);
+    setMobileList(false);
+    if (p.lat != null && p.lng != null) setFocus({ lat: p.lat, lng: p.lng });
+    patchSlot(scope, { selectedId: p.id });
+  };
+  const selected =
+    picked?.id === selectedId
+      ? picked
+      : ([...markers, ...listItems].find((p) => p.id === selectedId) ?? null);
+  const located = savedMode ? savedResults.filter(hasLocation) : [];
+  const fitArea = savedMode
+    ? located.length
+      ? boundsOf(located)
+      : null
+    : (data?.bounds ?? null);
+
+  const closePreview = () => {
+    setSelectedId(null);
+    patchSlot(scope, { selectedId: null });
+  };
+
+  /** Only the open map follows a place, so a search has to give way to it first. */
+  const goToPlace = (next: Place) => {
+    closePreview();
+    setMobileList(false);
+    if (browsing) {
+      setPlace(next);
+      return;
+    }
+    setPendingPlace(next);
+    router.push("/map");
+  };
+  const { locating, locate } = useMyLocation(goToPlace);
+
+  const submit = () => {
+    if (savedMode) return;
+    const next = draft.trim();
+    router.push(next ? `/map?q=${encodeURIComponent(next)}` : "/map");
+  };
+
+  const clear = () => {
+    setDraft("");
+    if (!savedMode && !browsing) router.push("/map");
+  };
+
+  return (
+    <div className="flex h-full w-full max-md:relative max-md:isolate max-md:flex-col">
+      <PropertySidebar
+        mode={mode}
+        browsing={browsing}
+        needsLogin={needsLogin}
+        loading={loading}
+        fetching={updating}
+        error={error}
+        query={draft}
+        onQueryChange={setDraft}
+        onQuerySubmit={submit}
+        onQueryClear={clear}
+        sort={sort}
+        filters={filters}
+        onFiltersChange={setFilters}
+        onClearFilters={() => setFilters(EMPTY_FILTERS)}
+        activeFilters={activeFilterCount(filters, unit)}
+        panelOpen={panelOpen}
+        onPanelOpenChange={setPanelOpen}
+        typeCounts={typeCounts}
+        inventory={inventory}
+        onSortChange={setSort}
+        results={results}
+        matching={matching}
+        searchTerm={savedMode ? "" : q}
+        loadingMore={list.isFetchingNextPage}
+        onShowMore={() => {
+          if (savedMode)
+            setPages({
+              scope,
+              count: (pages.scope === scope ? pages.count : 1) + 1,
+            });
+          else void list.fetchNextPage();
+        }}
+        closeMatch={data?.closeMatch ?? false}
+        hiddenByFilters={
+          savedMode ? 0 : Math.max(0, (data?.counts.total ?? 0) - matching)
+        }
+        selectedId={selectedId}
+        onSelect={select}
+        total={savedMode ? savedMarkers.length : (data?.counts.total ?? 0)}
+        flaggedCount={
+          savedMode
+            ? savedResults.length - located.length
+            : (data?.counts.unlocated ?? 0)
+        }
+        collapsed={collapsed}
+        mobileList={mobileList}
+      />
+      <div className="relative isolate min-w-0 flex-1">
+        <PropertyMap
+          properties={markers}
+          clusters={savedMode ? [] : (data?.clusters ?? [])}
+          polygons={(savedMode ? savedData?.polygons : data?.polygons) ?? {}}
+          fitKey={scope}
+          fitTo={
+            browsing || (!savedMode && search.isPlaceholderData)
+              ? null
+              : fitArea
+          }
+          savedView={() => readSlot(scope).view}
+          onViewChange={setView}
+          onMoved={(v) => patchSlot(scope, { view: v })}
+          inventory={inventory}
+          selected={selected}
+          focus={focus}
+          place={place}
+          onSelect={select}
+        />
+        {browsing && (
+          <PlaceSearch
+            onPick={(next) => {
+              closePreview();
+              setPlace(next);
+            }}
+            onClear={() => setPlace(null)}
+          />
+        )}
+        {selectedId != null && (
+          <PropertyPreview
+            key={selectedId}
+            id={selectedId}
+            onClose={closePreview}
+          />
+        )}
+        {updating && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="pointer-events-none absolute top-3 left-1/2 z-[1000] whitespace-nowrap max-md:top-3 max-md:left-3 max-md:translate-x-0 flex -translate-x-1/2 items-center gap-2 border bg-background px-3 py-1.5 text-xs shadow-md"
+          >
+            <Loader2Icon className="size-3.5 animate-spin" />
+            {loading ? "Loading projects…" : "Updating projects…"}
+          </div>
+        )}
+        {/* Tab attached to the sidebar's right edge; same surface colors as the sidebar. */}
+        <Button
+          variant="outline"
+          size="icon-lg"
+          className="absolute top-0 left-0 z-[1000] rounded-l-none max-md:hidden border-l-0 border-border bg-background shadow-md hover:bg-muted dark:border-border dark:bg-background dark:hover:bg-muted"
+          aria-label={collapsed ? "Show sidebar" : "Hide sidebar"}
+          aria-expanded={!collapsed}
+          onClick={() => setCollapsed((c) => !c)}
+        >
+          <PanelLeftIcon />
+        </Button>
+      </div>
+      {/* Below the map rather than over it, so the map's logo and terms stay visible as Google requires. */}
+      {!savedMode && (
+        <div className="flex h-14 shrink-0 items-center gap-1.5 border-t bg-background px-2 md:hidden">
+          <MobileSearch
+            className="min-w-0 flex-1"
+            value={place?.name ?? q}
+            initial={q}
+            onClear={() => {
+              if (place) setPlace(null);
+              else clear();
+            }}
+            onPlace={goToPlace}
+            onProject={select}
+            onSubmit={(next) =>
+              router.push(`/map?q=${encodeURIComponent(next)}`)
+            }
+          />
+          <Button
+            variant="outline"
+            size="icon"
+            aria-label="Show projects near my location"
+            disabled={locating}
+            onClick={locate}
+          >
+            {locating ? (
+              <Loader2Icon className="animate-spin" />
+            ) : (
+              <LocateFixedIcon />
+            )}
+          </Button>
+          <Button
+            variant="outline"
+            size="icon"
+            className="relative"
+            aria-label="Filters"
+            aria-expanded={mobileList && panelOpen}
+            onClick={() => {
+              if (mobileList && panelOpen) {
+                setPanelOpen(false);
+                return;
+              }
+              setPanelOpen(true);
+              setMobileList(true);
+            }}
+          >
+            <SlidersHorizontalIcon />
+            {activeFilterCount(filters, unit) > 0 && (
+              <Badge className="absolute -top-1.5 -right-1.5 h-4 min-w-4 px-1">
+                {activeFilterCount(filters, unit)}
+              </Badge>
+            )}
+          </Button>
+          <Button
+            variant="outline"
+            size="icon"
+            aria-label={mobileList ? "Show map" : "Show list"}
+            onClick={() => setMobileList(!mobileList)}
+          >
+            {mobileList ? <MapIcon /> : <ListIcon />}
+          </Button>
+        </div>
+      )}
+      {/* The sheet covers this spot while a project is open, and has its own close button. */}
+      {savedMode && (mobileList || selectedId == null) && (
+        <Button
+          size="lg"
+          className="absolute bottom-4 left-1/2 z-20 -translate-x-1/2 shadow-lg active:not-aria-[haspopup]:-translate-x-1/2 md:hidden"
+          onClick={() => setMobileList(!mobileList)}
+        >
+          {mobileList ? (
+            <MapIcon data-icon="inline-start" />
+          ) : (
+            <ListIcon data-icon="inline-start" />
+          )}
+          {mobileList ? "Show map" : "Show list"}
+        </Button>
+      )}
+    </div>
+  );
+}

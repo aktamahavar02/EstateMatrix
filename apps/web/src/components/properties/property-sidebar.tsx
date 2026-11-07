@@ -1,0 +1,243 @@
+"use client";
+import { Badge } from "@niveshghar/ui/components/badge";
+import { Button } from "@niveshghar/ui/components/button";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@niveshghar/ui/components/empty";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from "@niveshghar/ui/components/input-group";
+import { ScrollArea } from "@niveshghar/ui/components/scroll-area";
+import { Separator } from "@niveshghar/ui/components/separator";
+import { Skeleton } from "@niveshghar/ui/components/skeleton";
+import { GitCompareIcon, SearchIcon, SlidersHorizontalIcon, XIcon } from "lucide-react";
+import Link from "next/link";
+
+import { type InventoryMap, PAGE_SIZE, type SortKey } from "./constants";
+import { LoginPrompt } from "./detail-tabs";
+import type { FilterState } from "./filters";
+import ProjectRow from "./project-row";
+import PropertyFilters from "./property-filters";
+import SortSelect from "./sort-select";
+import { useAreaUnit } from "./use-area-unit";
+import type { Property } from "./types";
+
+
+type Props = {
+  /** `saved` shows only the user's saved projects, so the map-view filters do not apply. */
+  mode: "map" | "saved";
+  /** The whole map with no search, so results are whatever is in view. */
+  browsing: boolean;
+  needsLogin: boolean;
+  loading: boolean;
+  /** A new map view or filter is being loaded; the previous results stay on screen meanwhile. */
+  fetching: boolean;
+  error: string | null;
+  query: string;
+  onQueryChange: (q: string) => void;
+  sort: SortKey;
+  onSortChange: (s: SortKey) => void;
+  filters: FilterState;
+  onFiltersChange: (next: FilterState) => void;
+  onClearFilters: () => void;
+  /** How many filters are on. */
+  activeFilters: number;
+  panelOpen: boolean;
+  onPanelOpenChange: (open: boolean) => void;
+  typeCounts: Map<string, number>;
+  collapsed: boolean;
+  /** Phones only: the list fills the screen over the map, which stays mounted at full size beneath it. */
+  mobileList: boolean;
+  inventory: InventoryMap;
+  /** The projects loaded so far, in order. */
+  results: Property[];
+  /** How many match in all, so how many more "Show more" can bring. */
+  matching: number;
+  /** The submitted search, empty when browsing the map. */
+  searchTerm: string;
+  loadingMore: boolean;
+  onShowMore: () => void;
+  /** Nothing matched exactly; these are the closest spellings. */
+  closeMatch: boolean;
+  /** Matches the filters hide. */
+  hiddenByFilters: number;
+  selectedId: number | null;
+  onSelect: (p: Property) => void;
+  total: number;
+  flaggedCount: number;
+  /** Empty for `saved`, where the box filters as you type. */
+  onQuerySubmit: () => void;
+  onQueryClear: () => void;
+};
+
+export default function PropertySidebar(props: Props) {
+  const { loading, error, query, results, matching, total, flaggedCount } = props;
+  const left = Math.max(0, matching - results.length);
+  const savedMode = props.mode === "saved";
+  const unit = useAreaUnit();
+  const searching = props.searchTerm.length > 0;
+
+  return (
+    <aside
+      className={`h-full w-96 max-w-[45%] shrink-0 flex-col border-r bg-background max-md:absolute max-md:inset-x-0 max-md:top-0 max-md:z-10 max-md:h-auto max-md:w-full ${savedMode ? "max-md:bottom-0" : "max-md:bottom-14"} max-md:max-w-none max-md:border-r-0 ${props.collapsed ? "md:hidden" : "md:flex"} ${props.mobileList ? "max-md:flex" : "max-md:hidden"}`}
+    >
+        <>
+          <div className="flex flex-col gap-3 p-3">
+            {/* On phones the map has its own search bar below it. Saved projects filter here, as you type. */}
+            <form
+              className={savedMode ? undefined : "max-md:hidden"}
+              onSubmit={(e) => {
+                e.preventDefault();
+                props.onQuerySubmit();
+              }}
+            >
+              <InputGroup>
+                <InputGroupAddon>
+                  <SearchIcon />
+                </InputGroupAddon>
+                <InputGroupInput
+                  value={query}
+                  onChange={(e) => props.onQueryChange(e.target.value)}
+                  placeholder={savedMode ? "Search saved properties" : "Search project, promoter, address, RERA no."}
+                  aria-label="Search projects"
+                  maxLength={100}
+                />
+                {query && (
+                  <InputGroupAddon align="inline-end">
+                    <InputGroupButton size="icon-xs" aria-label="Clear search" onClick={props.onQueryClear}>
+                      <XIcon />
+                    </InputGroupButton>
+                  </InputGroupAddon>
+                )}
+              </InputGroup>
+            </form>
+
+            <div className="flex items-center gap-2">
+              {!savedMode && (
+                <Button
+                  variant="outline"
+                  className="max-md:hidden"
+                  aria-expanded={props.panelOpen}
+                  onClick={() => props.onPanelOpenChange(!props.panelOpen)}
+                >
+                  <SlidersHorizontalIcon data-icon="inline-start" />
+                  Filters
+                  {props.activeFilters > 0 && <Badge>{props.activeFilters}</Badge>}
+                </Button>
+              )}
+              <div className="min-w-0 flex-1">
+                <SortSelect value={props.sort} searching={searching} onChange={props.onSortChange} />
+              </div>
+            </div>
+
+            {savedMode && total >= 2 && (
+              <Button
+                variant="outline"
+                size="sm"
+                nativeButton={false}
+                render={<Link href="/compare" />}
+              >
+                <GitCompareIcon data-icon="inline-start" />
+                Compare saved projects
+              </Button>
+            )}
+
+            {!savedMode && props.panelOpen && (
+              <PropertyFilters
+                filters={props.filters}
+                unit={unit}
+                typeCounts={props.typeCounts}
+                active={props.activeFilters}
+                onChange={props.onFiltersChange}
+                onClear={props.onClearFilters}
+              />
+            )}
+
+            <p className="text-xs text-muted-foreground">
+              {error
+                ? `Failed to load data: ${error}`
+                : loading
+                  ? "Loading projects…"
+                  : savedMode
+                    ? props.needsLogin
+                      ? "Login required"
+                      : `${matching} of ${total} saved`
+                    : props.closeMatch
+                      ? `No exact match for "${props.searchTerm}". Showing ${total} close ${total === 1 ? "match" : "matches"}${props.fetching ? " · updating…" : ""}`
+                      : `${matching} of ${total} ${props.browsing ? "in this map view" : "matching"}${props.fetching ? " · updating…" : ""}`}
+              {flaggedCount > 0 && ` · ${flaggedCount} without map location`}
+            </p>
+            {!savedMode && !loading && !error && props.hiddenByFilters > 0 && (
+              <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+                {props.hiddenByFilters} hidden by filters
+                <Button variant="link" size="xs" className="h-auto p-0" onClick={props.onClearFilters}>
+                  Clear filters
+                </Button>
+              </p>
+            )}
+          </div>
+          <Separator />
+          <ScrollArea className="min-h-0 flex-1">
+            {props.needsLogin ? (
+              <div className="p-3">
+                <LoginPrompt title="Login to see your saved properties" description="Save properties from the map and find them here." />
+              </div>
+            ) : loading ? (
+              <div className="flex flex-col gap-2 p-3">
+                {Array.from({ length: 8 }, (_, i) => (
+                  <Skeleton key={i} className="h-14 w-full" />
+                ))}
+              </div>
+            ) : results.length === 0 ? (
+              <Empty>
+                <EmptyHeader>
+                  <EmptyTitle>
+                    {savedMode && total === 0
+                      ? "No saved properties yet"
+                      : searching && [...props.searchTerm.replace(/[^\p{L}\p{N}]/gu, "")].length < 2
+                        ? "Type a little more"
+                        : searching && total === 0
+                          ? `No projects match "${props.searchTerm}"`
+                          : "No projects found"}
+                  </EmptyTitle>
+                  <EmptyDescription>
+                    {savedMode
+                      ? total === 0
+                        ? "Search for a project and press Save."
+                        : "Try a different search."
+                      : searching && [...props.searchTerm.replace(/[^\p{L}\p{N}]/gu, "")].length < 2
+                        ? "Use at least two letters: a locality, project, promoter or RERA number."
+                        : searching && total === 0
+                          ? "Try fewer words, a locality name, a promoter name or a RERA number."
+                          : total > 0
+                            ? "Every match is hidden by the filters. Use Clear filters above."
+                            : "Nothing here yet. Move the map or search for a place."}
+                  </EmptyDescription>
+                </EmptyHeader>
+              </Empty>
+            ) : (
+              <ul className="flex flex-col max-md:pb-20">
+                {results.map((p) => (
+                  <ProjectRow
+                    key={p.id}
+                    p={p}
+                    inventory={props.inventory[p.id]}
+                    current={p.id === props.selectedId}
+                    onSelect={props.onSelect}
+                  />
+                ))}
+                {left > 0 && (
+                  <li className="p-3">
+                    <Button variant="outline" size="sm" className="w-full" disabled={props.loadingMore} onClick={props.onShowMore}>
+                      {props.loadingMore ? "Loading…" : `Show ${Math.min(PAGE_SIZE, left)} more · ${left} left`}
+                    </Button>
+                  </li>
+                )}
+              </ul>
+            )}
+          </ScrollArea>
+        </>
+    </aside>
+  );
+}
