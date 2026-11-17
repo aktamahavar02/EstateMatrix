@@ -1,5 +1,10 @@
 @import "@niveshghar/ui/globals.css";
 
+html, body {
+  background-color: #F8F1E9;
+  color: #243A32;
+}
+
 /* iOS zooms the page when a focused field's text is under 16px. Disabling zoom instead would hurt accessibility. */
 @media (width < 48rem) {
   input:not([type="checkbox"], [type="radio"]),

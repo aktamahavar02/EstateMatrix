@@ -56,7 +56,7 @@ export const viewport: Viewport = { width: "device-width", initialScale: 1, view
  * Sets the theme class, and the collapsed sidebar's width (see app-sidebar.tsx), before first paint, matching next-themes' settings in providers.tsx (class attribute,
  * "theme" storage key, system default), so there is no flash of the wrong theme.
  */
-const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem("theme")||"system";var d=t==="system"?matchMedia("(prefers-color-scheme: dark)").matches:t==="dark";var r=document.documentElement;r.classList.remove("light","dark");r.classList.add(d?"dark":"light");r.style.colorScheme=d?"dark":"light";if(localStorage.getItem("niveshghar:app-sidebar-collapsed")==="1")r.dataset.sidebar="collapsed"}catch(e){}})()`;
+const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem("theme")||"light";var d=t==="dark";var r=document.documentElement;r.classList.remove("light","dark");r.classList.add(d?"dark":"light");r.style.colorScheme=d?"dark":"light";if(localStorage.getItem("niveshghar:app-sidebar-collapsed")==="1")r.dataset.sidebar="collapsed"}catch(e){}})()`;
 
 export default function RootLayout({
   children,
