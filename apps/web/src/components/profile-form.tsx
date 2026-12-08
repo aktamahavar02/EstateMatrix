@@ -13,7 +13,9 @@ import { useEffect } from "react";
 import { toast } from "sonner";
 import z from "zod";
 
+import { GOOGLE_AVAILABLE, type MapProvider, setMapProvider, useMapProvider } from "@/components/map/provider";
 import { authClient } from "@/lib/auth-client";
+import { loginHref } from "@/lib/login-redirect";
 import { queryClient, trpc } from "@/utils/trpc";
 
 import { AREA_UNIT_INFO, formatArea } from "./properties/constants";
@@ -74,11 +76,12 @@ function NameForm({ user }: { user: { name: string; email: string; image?: strin
                   autoComplete="name"
                   value={field.state.value}
                   aria-invalid={field.state.meta.errors.length > 0}
+                  aria-describedby={field.state.meta.errors.length > 0 ? `${field.name}-error` : undefined}
                   onBlur={field.handleBlur}
                   onChange={(e) => field.handleChange(e.target.value)}
                 />
-                {field.state.meta.errors.map((error) => (
-                  <p key={error?.message} className="text-xs text-destructive">
+                {field.state.meta.errors.map((error, i) => (
+                  <p key={error?.message} id={i === 0 ? `${field.name}-error` : undefined} className="text-xs text-destructive">
                     {error?.message}
                   </p>
                 ))}
@@ -140,12 +143,49 @@ function PreferencesCard() {
           className="gap-3"
         >
           {AREA_UNITS.map((u) => (
-            <Label key={u} className="flex items-center gap-2 text-sm font-normal">
+            <Label key={u} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm font-normal max-md:min-h-10">
               <RadioGroupItem value={u} />
               {AREA_UNIT_INFO[u].label}
-              <span className="text-muted-foreground">
+              <span className="whitespace-nowrap text-muted-foreground">
                 {AREA_UNIT_INFO[u].short} · 100 m² = {formatArea(100, u)}
               </span>
+            </Label>
+          ))}
+        </RadioGroup>
+      </CardContent>
+    </Card>
+  );
+}
+
+const MAP_OPTIONS: { value: MapProvider; label: string; note: string }[] = [
+  { value: "osm", label: "OpenStreetMap", note: "Open, community-made map" },
+  { value: "google", label: "Google Maps", note: "Satellite view and Google's metro lines" },
+];
+
+/** Which map the search map and project pages use. Kept on this device rather than the account. */
+function MapCard() {
+  const provider = useMapProvider();
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">Map</CardTitle>
+        <CardDescription>The map used on the Map page. Saved on this device.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <RadioGroup
+          value={provider}
+          onValueChange={(v) => {
+            setMapProvider(v as MapProvider);
+            toast.success("Map changed");
+          }}
+          aria-label="Map"
+          className="gap-3"
+        >
+          {MAP_OPTIONS.map((o) => (
+            <Label key={o.value} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm font-normal max-md:min-h-10">
+              <RadioGroupItem value={o.value} />
+              {o.label}
+              <span className="text-muted-foreground">{o.note}</span>
             </Label>
           ))}
         </RadioGroup>
@@ -159,7 +199,7 @@ export default function ProfileForm() {
   const { data: session, isPending } = authClient.useSession();
 
   useEffect(() => {
-    if (!isPending && !session) router.replace("/login");
+    if (!isPending && !session) router.replace(loginHref("/profile"));
   }, [isPending, session, router]);
 
   return (
@@ -168,6 +208,7 @@ export default function ProfileForm() {
         <>
           <NameForm user={session.user} />
           <PreferencesCard />
+          {GOOGLE_AVAILABLE && <MapCard />}
         </>
       ) : (
         <Skeleton className="h-64 w-full" />

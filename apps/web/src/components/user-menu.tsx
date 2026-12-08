@@ -1,4 +1,4 @@
-import { Button } from "@niveshghar/ui/components/button";
+import { Button, buttonVariants } from "@niveshghar/ui/components/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -10,9 +10,12 @@ import {
 import { Skeleton } from "@niveshghar/ui/components/skeleton";
 import { CircleUserIcon, LogInIcon, LogOutIcon } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+
+import { toast } from "sonner";
 
 import { authClient } from "@/lib/auth-client";
+import { loginHref } from "@/lib/login-redirect";
 import { queryClient } from "@/utils/trpc";
 
 import UserAvatar from "./user-avatar";
@@ -24,8 +27,13 @@ export function useSignOut() {
     authClient.signOut({
       fetchOptions: {
         onSuccess: () => {
-          queryClient.resetQueries();
+          // Leave first, then drop the cache: resetting while a signed-in page is still mounted refetches its
+          // queries, which now fail with "Authentication required".
           router.push("/");
+          queryClient.clear();
+        },
+        onError: (ctx) => {
+          toast.error(`Could not sign out: ${ctx.error.message || ctx.error.statusText}. Check your connection and try again.`);
         },
       },
     });
@@ -34,6 +42,7 @@ export function useSignOut() {
 
 export default function UserMenu({ collapsed }: { collapsed: boolean }) {
   const signOut = useSignOut();
+  const pathname = usePathname();
   const { data: session, isPending } = authClient.useSession();
 
   if (isPending) {
@@ -42,17 +51,19 @@ export default function UserMenu({ collapsed }: { collapsed: boolean }) {
 
   if (!session) {
     return (
-      <Button
-        variant="ghost"
-        size={collapsed ? "icon-lg" : "lg"}
-        className={collapsed ? "self-center" : "justify-start"}
-        title={collapsed ? "Login" : undefined}
-        nativeButton={false}
-        render={<Link href="/login" aria-label="Login" />}
+      <Link
+        href={pathname.startsWith("/login") ? "/login" : loginHref(pathname)}
+        aria-label="Log in"
+        title={collapsed ? "Log in" : undefined}
+        className={buttonVariants({
+          variant: "ghost",
+          size: collapsed ? "icon-lg" : "lg",
+          className: collapsed ? "self-center" : "justify-start",
+        })}
       >
         <LogInIcon data-icon={collapsed ? undefined : "inline-start"} />
-        {!collapsed && "Login"}
-      </Button>
+        {!collapsed && "Log in"}
+      </Link>
     );
   }
 

@@ -40,7 +40,18 @@ export const promoter = pgTable(
     incorporatedOn: date("incorporated_on"),
     registeredOn: date("registered_on"),
     status: varchar("status"),
+    district: varchar("district"),
+    // Self-declared on registration ("entities_*"), not verified by GujRERA. The group name is free text:
+    // unrelated firms share generic names like "Shreeji Developers", so it does not identify a group alone.
+    groupName: varchar("group_name"),
+    website: varchar("website"),
+    experienceYears: integer("experience_years"),
+    declaredProjects: integer("declared_projects"),
+    declaredCompleted: integer("declared_completed"),
+    declaredOngoing: integer("declared_ongoing"),
     fetchedAt: stamp("fetched_at").notNull().defaultNow(),
+    /** Last fetch of GujRERA's track record (promoter_track_link, project_track); null = never. */
+    trackFetchedAt: stamp("track_fetched_at"),
   },
   (t) => [index("promoter_name_idx").on(t.name)],
 );
@@ -54,6 +65,8 @@ export const promoterPartner = pgTable(
       .references(() => promoter.id, { onDelete: "cascade" }),
     name: varchar("name").notNull(),
     isSignatory: boolean("is_signatory").notNull().default(false),
+    /** District only: no address, PAN, Aadhaar, phone, email or photo is kept for people. */
+    district: varchar("district"),
   },
   (t) => [index("promoter_partner_promoter_idx").on(t.promoterId)],
 );
@@ -68,9 +81,92 @@ export const previousProject = pgTable(
     name: varchar("name").notNull(),
     status: varchar("status"),
     address: text("address"),
+    /** GujRERA id when the earlier project is itself registered. No foreign key: it may not be fetched. */
+    projectId: integer("project_id"),
+    description: text("description"),
+    landType: varchar("land_type"),
+    district: varchar("district"),
+    expectedCompletion: date("expected_completion"),
+    monthsDelayed: integer("months_delayed"),
+    casesPending: boolean("cases_pending"),
+    caseDetails: text("case_details"),
+    paymentPending: boolean("payment_pending"),
+    completionCertUid: varchar("completion_cert_uid"),
   },
   (t) => [index("previous_project_promoter_idx").on(t.promoterId)],
 );
+
+/**
+ * GujRERA's "Promoter Track Records" (`project_reg//promoter/profile?prmId=`): one row per (person or firm,
+ * project) pair, replaced per promoter on each fetch. People are kept by name only, grouped as GujRERA groups
+ * them inside one promoter's response: no PAN, email, phone, address or photo, and no matching across promoters.
+ */
+export const promoterTrackLink = pgTable(
+  "promoter_track_link",
+  {
+    id: serial("id").primaryKey(),
+    /** The promoter whose track record this row came from (prmId). */
+    promoterId: integer("promoter_id")
+      .notNull()
+      .references(() => promoter.id, { onDelete: "cascade" }),
+    /** GujRERA's associateType, raw: "Other Project of Same Promoter" | "Partner/Director" | "Authorised Signatory". */
+    associateType: varchar("associate_type").notNull(),
+    /** The partner's or director's name; null on the promoter's own project rows. */
+    personName: varchar("person_name"),
+    /** GujRERA projRegId. No foreign key: the project may not be in our list yet. */
+    projectId: integer("project_id").notNull(),
+    projectName: varchar("project_name").notNull(),
+    regNo: varchar("reg_no"),
+    /** The promoter that owns the linked project (pmtrId), with its name and type as GujRERA sent them. No foreign key. */
+    projectPromoterId: integer("project_promoter_id"),
+    projectPromoterName: varchar("project_promoter_name"),
+    projectPromoterType: varchar("project_promoter_type"),
+  },
+  (t) => [
+    // associateType is in the key: one person can be both partner and signatory on the same project.
+    unique("promoter_track_link_uq").on(t.promoterId, t.projectId, t.associateType, t.personName).nullsNotDistinct(),
+    index("promoter_track_link_project_idx").on(t.projectId),
+  ],
+);
+
+/**
+ * GujRERA's own summary of a project, from the track-record response. One row per project, whichever promoter's
+ * response it came from: every response carries the same values, so the last write wins.
+ */
+export const projectTrack = pgTable("project_track", {
+  /** GujRERA projRegId. No foreign key, as in promoter_track_link. */
+  projectId: integer("project_id").primaryKey(),
+  /** pdate "dd/mm/yyyy - dd/mm/yyyy". */
+  startDate: date("start_date"),
+  endDate: date("end_date"),
+  /** qprSummary "Total:N | STATUS:n; STATUS:n". The counts can exceed the total: GujRERA's figures disagree. */
+  qprTotal: integer("qpr_total"),
+  qprByStatus: jsonb("qpr_by_status").$type<Record<string, number>>(),
+  /** Raw, for re-parsing. */
+  qprSummary: varchar("qpr_summary"),
+  /** qeStatus before the "|": SUBMITTED, ACTIVE, ... (project end report). */
+  endReportStatus: varchar("end_report_status"),
+  /** qeStatus after the "|", e.g. "24-August-2021". */
+  endReportOn: date("end_report_on"),
+  /**
+   * Counts and amounts only, never case or challan numbers. Null = not known (GujRERA sent null, or the list
+   * could not be read). Complaints are the general and offline ones GujRERA lists in `pendingComplaints`, all
+   * statuses; suo-motu (SOUMOTO) cases are counted as authority actions instead, so nothing counts twice.
+   */
+  complaints: integer("complaints"),
+  /** Complaints not CLOSED. */
+  openComplaints: integer("pending_complaints"),
+  /** GujRERA's associatedComplaintCount, raw: includes suo-motu cases and can exceed the listed entries. */
+  gujreraComplaintCount: integer("gujrera_complaint_count"),
+  authorityActions: integer("authority_actions"),
+  openAuthorityActions: integer("open_authority_actions"),
+  /** Challans in pendingChlnList ("penalty notices"); whether they are paid is not known. */
+  penaltyNotices: integer("pending_challans"),
+  /** Notices by GujRERA status (so far only SUCCESS), to change the rule later without refetching. */
+  penaltyNoticesByStatus: jsonb("penalty_notices_by_status").$type<Record<string, number>>(),
+  penaltyAmount: money("penalty_amount"),
+  fetchedAt: stamp("fetched_at").notNull().defaultNow(),
+});
 
 export const project = pgTable(
   "project",
@@ -162,6 +258,25 @@ export const project = pgTable(
     reraAccountWithdrawn: money("rera_account_withdrawn"),
     reraAccountBalance: money("rera_account_balance"),
     reraAccountStatementTo: date("rera_account_statement_to"),
+    // Land records, for checking title with the revenue office
+    taluka: varchar("taluka"),
+    village: varchar("village"),
+    tpScheme: varchar("tp_scheme"),
+    finalPlotNo: varchar("final_plot_no"),
+    revenueSurveyNo: varchar("revenue_survey_no"),
+    citySurveyNo: varchar("city_survey_no"),
+    openParkingM2: area("open_parking_m2"),
+    coveredParkingM2: area("covered_parking_m2"),
+    parkingForSale: integer("parking_for_sale"),
+    // Latest architect's certificate (Form 1) and engineer's certificate (Form 2)
+    form1Architect: varchar("form1_architect"),
+    form1CoaRegNo: varchar("form1_coa_reg_no"),
+    form1SiteVisitOn: date("form1_site_visit_on"),
+    form1SubmittedOn: date("form1_submitted_on"),
+    form1PdfUid: varchar("form1_pdf_uid"),
+    form2Engineer: varchar("form2_engineer"),
+    form2SiteVisitOn: date("form2_site_visit_on"),
+    form2SubmittedOn: date("form2_submitted_on"),
     /** Search / list data refreshed (bulk fetch script). */
     fetchedAt: stamp("fetched_at").notNull().defaultNow(),
     /** Full project view (detail tabs) refreshed. Null = never fetched. The 24h cache keys off this. */
@@ -189,6 +304,11 @@ export const projectBlock = pgTable(
     startDate: date("start_date"),
     endDate: date("end_date"),
     progressPct: pctCol("progress_pct"),
+    floors: integer("floors"),
+    lifts: integer("lifts"),
+    slabs: integer("slabs"),
+    slabsDone: integer("slabs_done"),
+    unitsBooked: integer("units_booked"),
   },
   (t) => [uniqueIndex("project_block_name_uq").on(t.projectId, t.name)],
 );
@@ -205,6 +325,9 @@ export const blockStage = pgTable(
     donePct: pctCol("done_pct").notNull(),
     plannedStart: date("planned_start"),
     plannedEnd: date("planned_end"),
+    /** As certified by the architect. Only newer Form 1 versions carry them. */
+    actualStart: date("actual_start"),
+    actualEnd: date("actual_end"),
   },
   (t) => [uniqueIndex("block_stage_uq").on(t.blockId, t.stage)],
 );
@@ -218,6 +341,9 @@ export const projectAmenity = pgTable(
       .references(() => project.id, { onDelete: "cascade" }),
     amenity: varchar("amenity").notNull(),
     donePct: pctCol("done_pct").notNull().default(0),
+    plannedStart: date("planned_start"),
+    plannedEnd: date("planned_end"),
+    remarks: text("remarks"),
   },
   (t) => [uniqueIndex("project_amenity_uq").on(t.projectId, t.amenity)],
 );

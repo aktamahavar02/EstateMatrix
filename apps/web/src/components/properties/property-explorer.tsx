@@ -1,6 +1,7 @@
 "use client";
 import { Badge } from "@niveshghar/ui/components/badge";
 import { Button } from "@niveshghar/ui/components/button";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@niveshghar/ui/components/dialog";
 import {
   keepPreviousData,
   useInfiniteQuery,
@@ -15,9 +16,10 @@ import {
   SlidersHorizontalIcon,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { authClient } from "@/lib/auth-client";
+import { replaceParams } from "@/lib/url-params";
 import { trpc } from "@/utils/trpc";
 
 import {
@@ -28,7 +30,7 @@ import {
 } from "./constants";
 import {
   activeFilterCount,
-  EMPTY_FILTERS,
+  clearFilters,
   type FilterState,
   toCriteria,
 } from "./filters";
@@ -41,11 +43,13 @@ import {
   scopeFor,
   setPendingPlace,
 } from "./map-state";
+import { filterParams, readUrlFilters } from "./url-filters";
 import MobileSearch from "./mobile-search";
 import PlaceSearch, { type Place } from "./place-search";
 import { boundsOf } from "@/components/map/geo";
 
 import PropertyMap, { type MapPick } from "./property-map";
+import PropertyFilters from "./property-filters";
 import PropertyPreview from "./property-preview";
 import PropertySidebar from "./property-sidebar";
 import { useAreaUnit } from "./use-area-unit";
@@ -59,6 +63,15 @@ type View = {
 
 /** Until the map reports its first view. */
 const START_ZOOM = 14;
+
+const SAVED_MAP_KEY = "niveshghar:saved-map";
+function readSavedMap() {
+  try {
+    return localStorage.getItem(SAVED_MAP_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
 
 export default function PropertyExplorer({
   mode,
@@ -75,10 +88,28 @@ export default function PropertyExplorer({
   const signedIn = !!session;
   const [draft, setDraft] = useState(q);
   // This component only runs in the browser (see property-map-loader), so storage is safe to read here.
-  const [remembered] = useState(readPreferences);
+  // A link naming filters or a sort wins over the ones remembered in this browser.
+  const [remembered] = useState(() => {
+    const prefs = readPreferences();
+    return { ...prefs, ...readUrlFilters(prefs) };
+  });
   const [collapsed, setCollapsed] = useState(remembered.collapsed);
   // Phones show the list or the map, not both. Saved projects start on the list, the map on the map.
   const [mobileList, setMobileList] = useState(savedMode);
+  const [previewFocus, setPreviewFocus] = useState(false);
+  // Saved projects open as a plain list; the map beside it is opt-in and remembered on this device.
+  const [savedMap, setSavedMap] = useState(readSavedMap);
+  const listOnly = savedMode && !savedMap;
+  const toggleSavedMap = () => {
+    const next = !savedMap;
+    setSavedMap(next);
+    setMobileList(true);
+    try {
+      localStorage.setItem(SAVED_MAP_KEY, next ? "1" : "0");
+    } catch {
+      // Private windows can refuse storage; the choice then lasts until the page is reloaded.
+    }
+  };
   // Decides how many markers the server sends. It only needs reading once: a phone stays a phone.
   const [compact] = useState(
     () => window.matchMedia("(max-width: 767px)").matches,
@@ -86,13 +117,16 @@ export default function PropertyExplorer({
   const [sort, setSort] = useState<SortKey>(remembered.sort);
   const [panelOpen, setPanelOpen] = useState(remembered.panelOpen);
   const [filters, setFilters] = useState<FilterState>(remembered.filters);
+  /** Phones only: the filters open as a sheet from the bottom bar, over the map or the list. */
+  const [filterSheet, setFilterSheet] = useState(false);
   const unit = useAreaUnit();
   const [view, setView] = useState<View | null>(null);
   const debouncedView = useDebounced(view, 300);
   const scope = scopeFor(mode, q);
-  const [selectedId, setSelectedId] = useState(
-    () => readSlot(scope).selectedId ?? null,
-  );
+  const [selectedId, setSelectedId] = useState(() => {
+    const linked = Number(new URLSearchParams(window.location.search).get("project"));
+    return Number.isInteger(linked) && linked > 0 ? linked : (readSlot(scope).selectedId ?? null);
+  });
   const [focus, setFocus] = useState<{ lat: number; lng: number } | null>(null);
   // The last project picked: it may be in neither the page of the list nor the map's groups.
   const [picked, setPicked] = useState<MapPick | null>(null);
@@ -104,8 +138,20 @@ export default function PropertyExplorer({
     savePreferences({ collapsed, sort, panelOpen, filters });
   }, [collapsed, sort, panelOpen, filters]);
 
-  // Each search, the whole map and the Saved tab keep their own open project.
-  useEffect(() => setSelectedId(readSlot(scope).selectedId ?? null), [scope]);
+  // Filters, sort and the open project in the URL, so a refresh, Back or a shared link shows the same.
+  useEffect(() => {
+    replaceParams({ ...filterParams(filters, sort), project: selectedId != null ? String(selectedId) : null });
+    // `q`: a new search replaces the URL, which then needs these again.
+  }, [filters, sort, selectedId, q]);
+
+  // Each search, the whole map and the Saved tab keep their own open project. Not on the first render, where a
+  // project named in the URL may already be open.
+  const slotScope = useRef(scope);
+  useEffect(() => {
+    if (slotScope.current === scope) return;
+    slotScope.current = scope;
+    setSelectedId(readSlot(scope).selectedId ?? null);
+  }, [scope]);
 
   // A place belongs to the open map. Coming back to it from a search must not fly there again,
   // unless one was picked on the way here.
@@ -193,6 +239,8 @@ export default function PropertyExplorer({
   const select = (p: MapPick) => {
     setSelectedId(p.id);
     setPicked(p);
+    // On a phone the list goes away with the row that had focus, so the preview takes it.
+    setPreviewFocus(mobileList && window.matchMedia("(max-width: 767px)").matches);
     setMobileList(false);
     if (p.lat != null && p.lng != null) setFocus({ lat: p.lat, lng: p.lng });
     patchSlot(scope, { selectedId: p.id });
@@ -246,6 +294,13 @@ export default function PropertyExplorer({
         loading={loading}
         fetching={updating}
         error={error}
+        onRetry={() => {
+          if (savedMode) void savedQuery.refetch();
+          else {
+            if (search.isError) void search.refetch();
+            if (list.isError) void list.refetch();
+          }
+        }}
         query={draft}
         onQueryChange={setDraft}
         onQuerySubmit={submit}
@@ -253,7 +308,7 @@ export default function PropertyExplorer({
         sort={sort}
         filters={filters}
         onFiltersChange={setFilters}
-        onClearFilters={() => setFilters(EMPTY_FILTERS)}
+        onClearFilters={() => clearFilters(filters, setFilters)}
         activeFilters={activeFilterCount(filters, unit)}
         panelOpen={panelOpen}
         onPanelOpenChange={setPanelOpen}
@@ -277,7 +332,21 @@ export default function PropertyExplorer({
           savedMode ? 0 : Math.max(0, (data?.counts.total ?? 0) - matching)
         }
         selectedId={selectedId}
-        onSelect={select}
+        onSelect={listOnly ? undefined : select}
+        wide={listOnly}
+        action={
+          savedMode && signedIn ? (
+            <Button
+              variant="outline"
+              className="h-10 shrink-0"
+              aria-pressed={savedMap}
+              onClick={toggleSavedMap}
+            >
+              <MapIcon data-icon="inline-start" />
+              {savedMap ? "Hide map" : "Show map"}
+            </Button>
+          ) : undefined
+        }
         total={savedMode ? savedMarkers.length : (data?.counts.total ?? 0)}
         flaggedCount={
           savedMode
@@ -287,7 +356,8 @@ export default function PropertyExplorer({
         collapsed={collapsed}
         mobileList={mobileList}
       />
-      <div className="relative isolate min-w-0 flex-1">
+      {!listOnly && (
+      <div className="@container relative isolate min-w-0 flex-1">
         <PropertyMap
           properties={markers}
           clusters={savedMode ? [] : (data?.clusters ?? [])}
@@ -300,6 +370,8 @@ export default function PropertyExplorer({
           }
           savedView={() => readSlot(scope).view}
           onViewChange={setView}
+          criteria={toCriteria(filters, unit)}
+          browsing={browsing}
           onMoved={(v) => patchSlot(scope, { view: v })}
           inventory={inventory}
           selected={selected}
@@ -321,13 +393,14 @@ export default function PropertyExplorer({
             key={selectedId}
             id={selectedId}
             onClose={closePreview}
+            takeFocus={previewFocus}
           />
         )}
         {updating && (
           <div
             role="status"
             aria-live="polite"
-            className="pointer-events-none absolute top-3 left-1/2 z-[1000] whitespace-nowrap max-md:top-3 max-md:left-3 max-md:translate-x-0 flex -translate-x-1/2 items-center gap-2 border bg-background px-3 py-1.5 text-xs shadow-md"
+            className="pointer-events-none absolute bottom-10 left-1/2 z-[1000] whitespace-nowrap max-md:top-3 max-md:bottom-auto max-md:left-3 max-md:translate-x-0 flex -translate-x-1/2 items-center gap-2 border bg-background px-3 py-1.5 text-xs shadow-md"
           >
             <Loader2Icon className="size-3.5 animate-spin" />
             {loading ? "Loading projects…" : "Updating projects…"}
@@ -336,8 +409,9 @@ export default function PropertyExplorer({
         {/* Tab attached to the sidebar's right edge; same surface colors as the sidebar. */}
         <Button
           variant="outline"
-          size="icon-lg"
-          className="absolute top-0 left-0 z-[1000] rounded-l-none max-md:hidden border-l-0 border-border bg-background shadow-md hover:bg-muted dark:border-border dark:bg-background dark:hover:bg-muted"
+          size="icon"
+          // 12px down and 32px tall: level with the sidebar's search box and the map's place search.
+          className="absolute top-3 left-0 z-[1000] rounded-l-none max-md:hidden border-l-0 border-border bg-background shadow-md hover:bg-muted dark:border-border dark:bg-background dark:hover:bg-muted"
           aria-label={collapsed ? "Show sidebar" : "Hide sidebar"}
           aria-expanded={!collapsed}
           onClick={() => setCollapsed((c) => !c)}
@@ -345,6 +419,7 @@ export default function PropertyExplorer({
           <PanelLeftIcon />
         </Button>
       </div>
+      )}
       {/* Below the map rather than over it, so the map's logo and terms stay visible as Google requires. */}
       {!savedMode && (
         <div className="flex h-14 shrink-0 items-center gap-1.5 border-t bg-background px-2 md:hidden">
@@ -380,15 +455,9 @@ export default function PropertyExplorer({
             size="icon"
             className="relative"
             aria-label="Filters"
-            aria-expanded={mobileList && panelOpen}
-            onClick={() => {
-              if (mobileList && panelOpen) {
-                setPanelOpen(false);
-                return;
-              }
-              setPanelOpen(true);
-              setMobileList(true);
-            }}
+            aria-haspopup="dialog"
+            aria-expanded={filterSheet}
+            onClick={() => setFilterSheet(true)}
           >
             <SlidersHorizontalIcon />
             {activeFilterCount(filters, unit) > 0 && (
@@ -407,8 +476,42 @@ export default function PropertyExplorer({
           </Button>
         </div>
       )}
+      {/*
+        Phones: the filters slide up from the bottom bar that opened them, in reach of the thumb, with the whole
+        screen to scroll in. They apply as they change; the button at the foot only closes the sheet.
+      */}
+      {!savedMode && (
+        <Dialog open={filterSheet} onOpenChange={setFilterSheet}>
+          <DialogContent className="top-auto bottom-0 left-0 max-h-[85dvh] w-full max-w-none translate-x-0 translate-y-0 gap-0 border-x-0 border-b-0 p-0 pb-[env(safe-area-inset-bottom)] transition-transform duration-200 ease-out data-starting-style:translate-y-full data-starting-style:scale-100 data-starting-style:opacity-100 data-ending-style:translate-y-full data-ending-style:scale-100 data-ending-style:opacity-100 sm:max-w-none md:hidden">
+            <div className="flex flex-col gap-0.5 border-b px-4 pt-4 pb-3 pr-14">
+              <DialogTitle className="text-base">Filters</DialogTitle>
+              <DialogDescription>
+                {activeFilterCount(filters, unit) > 0
+                  ? `${activeFilterCount(filters, unit)} on · results update as you change them`
+                  : "Results update as you change them"}
+              </DialogDescription>
+            </div>
+            <PropertyFilters
+              className="max-h-none min-h-0 flex-1 overscroll-contain border-0 p-4"
+              filters={filters}
+              unit={unit}
+              typeCounts={typeCounts}
+              active={activeFilterCount(filters, unit)}
+              onChange={setFilters}
+              onClear={() => clearFilters(filters, setFilters)}
+            />
+            <div className="border-t p-3">
+              <Button size="lg" className="h-12 w-full text-sm" onClick={() => setFilterSheet(false)}>
+                {updating
+                  ? "Updating…"
+                  : `Show ${matching.toLocaleString("en-IN")} ${matching === 1 ? "project" : "projects"}`}
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
       {/* The sheet covers this spot while a project is open, and has its own close button. */}
-      {savedMode && (mobileList || selectedId == null) && (
+      {savedMode && !listOnly && (mobileList || selectedId == null) && (
         <Button
           size="lg"
           className="absolute bottom-4 left-1/2 z-20 -translate-x-1/2 shadow-lg active:not-aria-[haspopup]:-translate-x-1/2 md:hidden"

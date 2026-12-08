@@ -18,3 +18,122 @@
     touch-action: manipulation;
   }
 }
+
+/*
+ * Progress bars marked `.fill-on-view` fill as they scroll into view. Full by default: browsers without
+ * scroll-driven animations, and visitors who prefer less motion, see the finished bar.
+ */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .fill-on-view [data-slot="progress-indicator"] {
+      transform-origin: left;
+      animation: fill-on-view linear both;
+      animation-timeline: view();
+      animation-range: entry 20% cover 45%;
+    }
+  }
+}
+@keyframes fill-on-view {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+/* Project names under map pins: a white halo keeps them readable on streets and satellite alike. */
+.map-pin-label {
+  text-shadow:
+    0 0 2px #fff,
+    0 0 2px #fff,
+    0 0 3px #fff,
+    0 0 4px #fff;
+  white-space: nowrap;
+}
+/* Leaflet draws its tooltips as boxes; here only the text should show. */
+.leaflet-tooltip.map-pin-label {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+  color: #111827;
+  font: 600 11px/1.2 ui-sans-serif, system-ui, sans-serif;
+}
+.leaflet-tooltip.map-area-label {
+  font-weight: 500;
+}
+.leaflet-tooltip.map-pin-label::before {
+  display: none;
+}
+
+/*
+ * The landing hero arrives once on load, then stands: the headline rises out of its own line box, the lead and
+ * search fade up 12px after it (`--i` staggers them 60ms apart), and the photo settles from 1.05 to 1. CSS only,
+ * so it runs with the first paint and never again on scroll. Visitors who prefer less motion see it at rest.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  [data-enter] h1 {
+    animation: enter-rise 700ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  [data-enter] [data-enter-after] {
+    animation: enter-fade 520ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation-delay: calc(350ms + var(--i, 0) * 60ms);
+  }
+  [data-enter] [data-enter-media] {
+    animation: enter-settle 1100ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+}
+@keyframes enter-rise {
+  from {
+    clip-path: inset(0 0 100% 0);
+    transform: translateY(0.5em);
+  }
+  to {
+    clip-path: inset(-0.3em);
+  }
+}
+@keyframes enter-fade {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+@keyframes enter-settle {
+  from {
+    transform: scale(1.05);
+  }
+}
+
+/* Leaflet's +/- zoom buttons are 30px on touch screens; 40px matches the app's other phone controls. */
+@media (pointer: coarse) {
+  /* One class more than Leaflet's own rule, so it wins whichever stylesheet loads last. */
+  .leaflet-container.leaflet-touch .leaflet-bar a {
+    width: 40px;
+    height: 40px;
+    line-height: 40px;
+  }
+}
+
+/* A price on the map's price layer: a small white pill, readable over any colour without hiding much. */
+.map-price-tag {
+  display: inline-block;
+  transform: translate(-50%, -50%);
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: rgb(255 255 255 / 0.9);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.12);
+  color: #111827;
+  font: 600 11px/1.4 ui-sans-serif, system-ui, sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.map-price-tag:hover {
+  box-shadow: 0 0 0 1.5px #111827;
+}
+
+/*
+ * `viewportFit: cover` (app/layout.tsx) lets the page run under a notch or rounded corner in landscape. Each side
+ * keeps clear of it; the bottom tab bar and the phone search pad the bottom themselves.
+ */
+body {
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}

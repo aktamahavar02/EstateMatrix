@@ -31,8 +31,10 @@ export default function ProjectRow({
 }) {
   const unit = useAreaUnit();
   return (
-    <li className="relative">
-      <SaveButton projectId={p.id} className="absolute top-1.5 right-1.5 z-10" />
+    // "Show more" can grow a list to thousands of rows: rows off screen skip layout and paint until scrolled to,
+    // yet stay in find-in-page and the tab order. `auto` keeps each row's real height once it has been drawn.
+    <li className="relative [content-visibility:auto] [contain-intrinsic-size:auto_96px]">
+      <SaveButton projectId={p.id} className="absolute top-1.5 right-1.5 z-10 max-md:size-10" />
       <Link
         href={`/projects/${p.id}`}
         aria-current={current ? "true" : undefined}
@@ -57,7 +59,7 @@ export default function ProjectRow({
           <span className="truncate">{p.address ?? "No address"}</span>
           {!hasLocation(p) && <span className="shrink-0">· not on map</span>}
         </span>
-        <span className="flex items-center gap-1.5 max-md:flex-wrap">
+        <span className="flex flex-wrap items-center gap-1.5">
           <Badge variant="secondary" className="font-semibold text-primary">
             {startingCost(p) == null
               ? "Price n/a"
@@ -72,6 +74,10 @@ export default function ProjectRow({
             <Badge variant="outline">
               ₹{pricePerArea(p, unit)!.toLocaleString("en-IN")}/{AREA_UNIT_INFO[unit].short}
             </Badge>
+          )}
+          {/* Past the RERA deadline unfinished, or far behind on construction. */}
+          {!!p.problems && (
+            <Badge variant="destructive">{p.problems === 1 ? "1 problem" : `${p.problems} problems`}</Badge>
           )}
           <span className="truncate text-xs text-muted-foreground max-md:basis-full">{p.promoter ?? "—"}</span>
         </span>

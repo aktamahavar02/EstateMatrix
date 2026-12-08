@@ -31,10 +31,18 @@ export function pixelDistance(a: LatLng, b: LatLng, zoom: number): number {
   return Math.hypot(p.x - q.x, p.y - q.y) * worldSize(zoom);
 }
 
+/** Where `p` is drawn, in pixels from the map's top-left corner, with the map at `view` and this size. */
+export function screenPoint(p: LatLng, view: CameraView, size: MapSize): { x: number; y: number } {
+  const a = project(view.center);
+  const b = project(p);
+  const scale = worldSize(view.zoom);
+  return { x: size.width / 2 + (b.x - a.x) * scale, y: size.height / 2 + (b.y - a.y) * scale };
+}
+
 /** The centre that puts `target` this many pixels left of the middle of the map. */
-export function shiftedCenter(target: LatLng, zoom: number, shiftX: number): LatLng {
+export function shiftedCenter(target: LatLng, zoom: number, shiftX: number, shiftY = 0): LatLng {
   const p = project(target);
-  return unproject(p.x + shiftX / worldSize(zoom), p.y);
+  return unproject(p.x + shiftX / worldSize(zoom), p.y + shiftY / worldSize(zoom));
 }
 
 export function boundsOf(points: LatLng[]): Bounds {
@@ -100,7 +108,7 @@ export function flightPath(from: CameraView, to: CameraView, size: MapSize): (t:
 }
 
 /** Bubble radius in pixels: bigger for more projects, within limits that stay readable. */
-export const clusterRadius = (count: number) => Math.min(26, 13 + Math.log10(count) * 4);
+export const clusterRadius = (count: number) => Math.min(20, 11 + Math.log10(count) * 3.5);
 
 /** "1.2k" rather than "1234", so a label fits its bubble. */
 export const clusterLabel = (count: number) => (count >= 1000 ? `${Math.round(count / 100) / 10}k` : String(count));

@@ -44,6 +44,11 @@ export type MapProject = {
   lng: number | null;
   areaRange: [number | null, number | null];
   costRange: [number | null, number | null];
+  /**
+   * How many of the public health checks (construction pace, completion deadline) found a problem. Set on
+   * lists only. The project page works out every check itself.
+   */
+  problems?: number;
 };
 
 export const KNOWN_TYPES = [
@@ -53,6 +58,15 @@ export const KNOWN_TYPES = [
   "Plotted Development",
 ] as const;
 export const OTHER_TYPE = "Other";
+
+/** Each project type in a buyer's words, shown wherever types are picked. */
+export const TYPE_MEANING: Record<string, string> = {
+  "Residential/Group Housing": "Flats, apartments or houses to live in",
+  "Mixed Development": "Homes and shops or offices in one project",
+  Commercial: "Shops, offices or showrooms, not homes",
+  "Plotted Development": "Land plots to build your own house on",
+  [OTHER_TYPE]: "Any other type filed with RERA",
+};
 export const typeKey = (projectType: string | null) =>
   projectType && (KNOWN_TYPES as readonly string[]).includes(projectType)
     ? projectType
@@ -80,6 +94,8 @@ export type ProjectCriteria = {
   possessionByYear: number | null;
   hideFullyBooked: boolean;
   recentOnly: boolean;
+  /** Leave out projects where a public health check found a problem. */
+  hideProblems?: boolean;
 };
 
 export type SearchInput = {
@@ -163,6 +179,8 @@ export type SavedProjects = Pick<
 /** Saved facts about a project. Public: needs no login and no per-project GujRERA call. */
 export type ProjectBasic = {
   project: MapProject;
+  /** GujRERA's developer (promoter) id, for the developer profile. Null until the project is linked. */
+  promoterId: number | null;
   polygon: [number, number][];
   badCoordinates: boolean;
   regNo: string;
@@ -212,10 +230,48 @@ export type Professional = {
 export type Stage = {
   label: string;
   done: number;
+  /** Planned dates. */
   start: string | null;
   end: string | null;
+  /** As certified by the architect; only newer filings have them. */
+  actualStart: string | null;
+  actualEnd: string | null;
 };
-export type Amenity = { label: string; planned: boolean; done: number };
+export type Amenity = {
+  label: string;
+  planned: boolean;
+  done: number;
+  /** Planned dates. */
+  start: string | null;
+  end: string | null;
+  remarks: string | null;
+};
+/** A project the developer listed as earlier work when registering. Self-declared, not verified. */
+export type PreviousProject = {
+  name: string;
+  status: string | null;
+  address: string | null;
+  /** GujRERA id, when the earlier project is registered too. */
+  projectId: number | null;
+  description: string | null;
+  landType: string | null;
+  district: string | null;
+  expectedCompletion: string | null;
+  monthsDelayed: number | null;
+  casesPending: boolean | null;
+  caseDetails: string | null;
+  paymentPending: boolean | null;
+  completionCertUid: string | null;
+};
+/** What a firm declared about itself when registering. Not verified by GujRERA. */
+export type DeclaredProfile = {
+  groupName: string | null;
+  website: string | null;
+  experienceYears: number | null;
+  projects: number | null;
+  completed: number | null;
+  ongoing: number | null;
+};
 export type QuarterStatus = "submitted" | "overdue" | "upcoming" | "skipped";
 export type Quarter = {
   name: string;
@@ -262,6 +318,21 @@ export type ProjectDetail = {
   };
   cost: { land: number | null; estimated: number | null; total: number | null };
   coveredParking: number | null;
+  parking: { openM2: number | null; coveredM2: number | null; forSale: number | null };
+  /** Survey and plot numbers, for checking title at the revenue office. Null when none were filed. */
+  landRecords: {
+    taluka: string | null;
+    village: string | null;
+    tpScheme: string | null;
+    finalPlotNo: string | null;
+    revenueSurveyNo: string | null;
+    citySurveyNo: string | null;
+  } | null;
+  /** Who signed the latest architect's (Form 1) and engineer's (Form 2) certificates, and when they visited. */
+  certifiedBy: {
+    architect: { name: string; coaRegNo: string | null; visitedOn: string | null; submittedOn: string | null; pdf: string | null } | null;
+    engineer: { name: string; visitedOn: string | null; submittedOn: string | null } | null;
+  };
   certificateUid: string | null;
   amenities: Amenity[];
   collectionBank: {
@@ -284,14 +355,20 @@ export type ProjectDetail = {
     incorporated: string | null;
     registered: string | null;
     status: string | null;
-    partners: string[];
+    district: string | null;
+    declared: DeclaredProfile;
+    /**
+     * Only the authorised signatory here. Partner and director names reach browsers only through the
+     * login-only `developer.trackRecord`, by name and role with their linked projects (Suraj, 2026-12-08).
+     * Their phone, email, photo, Aadhaar, PAN and address are never stored or sent.
+     */
     signatory: string | null;
   } | null;
   architects: Professional[];
   engineers: Professional[];
   contractors: Professional[];
   agents: Professional[];
-  previous: { name: string; status: string | null; address: string | null }[];
+  previous: PreviousProject[];
   scores: {
     overall: number | null;
     architect: number | null;
@@ -305,6 +382,11 @@ export type ProjectDetail = {
     progress: number | null;
     start: string | null;
     end: string | null;
+    floors: number | null;
+    lifts: number | null;
+    slabs: number | null;
+    slabsDone: number | null;
+    unitsBooked: number | null;
     stages: Stage[];
   }[];
   commonProgress: number | null;
@@ -338,4 +420,45 @@ export type ProjectDetail = {
   units: UnitRow[];
   /** GujRERA file ids: cover image first, then per-block site photos. */
   photos: string[];
+};
+
+/**
+ * The map's price layer: the projects in each square of a grid laid over the view, counted, with the median
+ * estimated ₹ per m² once at least `PRICE_MIN_PROJECTS` of them are priced, so one listing never colours an area.
+ * Estimates from filed cost and area ranges (see `pricePerArea`), not sale prices.
+ */
+export const PRICE_MIN_PROJECTS = 3;
+
+export type PriceCell = {
+  /** The cell's south-west corner; it is `size` degrees on each side. */
+  south: number;
+  west: number;
+  /** The average position of the projects in it: where its tag goes, and where a smooth surface puts its value. */
+  lat: number;
+  lng: number;
+  /** Every project in it that matches the filters, priced or not. */
+  count: number;
+  /**
+   * How many of them have a usable price: cost and area both filed and above zero, and the rate believable.
+   * Projects with a zero or missing price are counted above but never pull the median down.
+   */
+  priced: number;
+  /** Null when fewer than `PRICE_MIN_PROJECTS` of them are priced. */
+  medianPerSqm: number | null;
+};
+
+export type PriceGrid = {
+  /** Cell side, in degrees. */
+  size: number;
+  cells: PriceCell[];
+  /** Across every priced project in view: the colour scale runs from `low` (green) through `mid` to `high` (red). */
+  scale: { low: number; mid: number; high: number; count: number } | null;
+};
+
+/** A project's price against similar projects around it. */
+export type AreaPrice = {
+  medianPerSqm: number;
+  count: number;
+  /** How far around the project the others were taken from. */
+  radiusKm: number;
 };

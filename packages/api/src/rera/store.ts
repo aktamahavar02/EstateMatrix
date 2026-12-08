@@ -2,14 +2,18 @@ import { db } from "@niveshghar/db";
 import * as t from "@niveshghar/db/schema/rera";
 import { and, asc, desc, eq, gt, inArray, type SQL, sql } from "drizzle-orm";
 
+import { BEHIND_BAD } from "./health";
 import type { DetailData } from "./detail-fetch";
 import type { NearbyData } from "./nearby";
 import type {
   Bounds,
+  DeclaredProfile,
   Inventory,
   ListSort,
   MapCluster,
   MapProject,
+  AreaPrice,
+  PriceGrid,
   ProjectCriteria,
   Professional,
   ProjectListPage,
@@ -28,6 +32,7 @@ import {
   MAX_RATE_PER_SQM,
   MIN_RATE_PER_SQM,
   OTHER_TYPE,
+  PRICE_MIN_PROJECTS,
   RECENT_FROM,
 } from "./types";
 
@@ -38,13 +43,17 @@ const chunk = <T>(arr: T[], n: number) =>
     arr.slice(i * n, i * n + n),
   );
 
-/** Insert-or-update list-level project data. Detail columns are left untouched. */
+/**
+ * Insert-or-update list-level project data. Detail columns are left untouched.
+ * Returns how many rows were new to the table and how many already existed.
+ */
 export async function upsertProjects(
   list: (Property & { district?: string })[],
-) {
+): Promise<{ inserted: number; updated: number }> {
   const now = new Date();
+  let inserted = 0;
   for (const part of chunk(list, 300)) {
-    await db
+    const rows = await db
       .insert(t.project)
       .values(
         part.map((p) => ({
@@ -96,8 +105,12 @@ export async function upsertProjects(
           coverImageUid: sql`excluded.cover_image_uid`,
           fetchedAt: sql`excluded.fetched_at`,
         },
-      });
+      })
+      // xmax is 0 on a freshly inserted row and set on one the conflict branch updated.
+      .returning({ isNew: sql<boolean>`(xmax = 0)` });
+    inserted += rows.filter((r) => r.isNew).length;
   }
+  return { inserted, updated: list.length - inserted };
 }
 
 /** Append (or refresh) the inventory snapshot for the project's current filing date. */
@@ -142,50 +155,36 @@ export async function upsertInventory(
 
 /**
  * Replace all detail data for a project in one transaction and stamp `detail_fetched_at`.
- * `fetchedBy` is the submitting user, or null for the bulk script.
+ * `fetchedBy` is the submitting user, or null for the bulk script. `keepUnits` leaves the unit grid as it is,
+ * for re-reading saved responses: the grid lists allottee names, so it is never kept on disk to re-read.
+ * `fetchedAt` is when GujRERA sent the data; a re-read passes the original time so the copy does not look newer.
  */
 export async function saveDetail(
   projectId: number,
   d: DetailData,
   fetchedBy: string | null = null,
+  { keepUnits = false, fetchedAt = new Date() }: { keepUnits?: boolean; fetchedAt?: Date } = {},
 ) {
   await db.transaction(async (tx) => {
     let promoterId: number | null = null;
     if (d.promoter) {
-      const p = d.promoter;
+      const { partners, ...p } = d.promoter;
       promoterId = p.id;
+      const firm = { ...p, pinCode: p.pinCode?.slice(0, 6) ?? null };
       await tx
         .insert(t.promoter)
-        .values({
-          id: p.id,
-          name: p.name,
-          type: p.type,
-          address: p.address,
-          pinCode: p.pinCode?.slice(0, 6) ?? null,
-          incorporatedOn: p.incorporatedOn,
-          registeredOn: p.registeredOn,
-          status: p.status,
-        })
+        .values(firm)
         .onConflictDoUpdate({
           target: t.promoter.id,
-          set: {
-            name: p.name,
-            type: p.type,
-            address: p.address,
-            pinCode: p.pinCode?.slice(0, 6) ?? null,
-            incorporatedOn: p.incorporatedOn,
-            registeredOn: p.registeredOn,
-            status: p.status,
-            fetchedAt: new Date(),
-          },
+          set: { ...firm, fetchedAt: new Date() },
         });
       await tx
         .delete(t.promoterPartner)
         .where(eq(t.promoterPartner.promoterId, p.id));
-      if (p.partners.length) {
+      if (partners.length) {
         await tx
           .insert(t.promoterPartner)
-          .values(p.partners.map((x) => ({ promoterId: p.id, ...x })));
+          .values(partners.map((x) => ({ promoterId: p.id, ...x })));
       }
       await tx
         .delete(t.previousProject)
@@ -202,7 +201,7 @@ export async function saveDetail(
       .set({
         ...d.project,
         promoterId,
-        detailFetchedAt: new Date(),
+        detailFetchedAt: fetchedAt,
         detailFetchedBy: fetchedBy,
       })
       .where(eq(t.project.id, projectId));
@@ -220,6 +219,11 @@ export async function saveDetail(
           startDate: b.startDate,
           endDate: b.endDate,
           progressPct: b.progressPct,
+          floors: b.floors,
+          lifts: b.lifts,
+          slabs: b.slabs,
+          slabsDone: b.slabsDone,
+          unitsBooked: b.unitsBooked,
         })
         .onConflictDoNothing()
         .returning({ id: t.projectBlock.id });
@@ -270,10 +274,11 @@ export async function saveDetail(
       t.projectProfessional,
       d.professionals.map((x) => ({ projectId, ...x })),
     );
-    await replace(
-      t.projectUnit,
-      d.units.map((x) => ({ projectId, ...x })),
-    );
+    if (!keepUnits)
+      await replace(
+        t.projectUnit,
+        d.units.map((x) => ({ projectId, ...x })),
+      );
     await replace(
       t.projectPhoto,
       d.photos.map((fileUid, i) => ({ projectId, fileUid, sortOrder: i })),
@@ -398,6 +403,11 @@ const bboxWhere = (b: Bounds) =>
   sql`p.lat between ${b.south} and ${b.north} and p.lng between ${b.west} and ${b.east}`;
 
 const LOCATED = sql`(p.bad_coordinates = false and p.lat is not null and p.lng is not null)`;
+/** Estimated ₹ per m²: mid unit cost over mid unit area, the same as `pricePerArea` in format.ts. */
+const RATE = sql`((p.cost_low + p.cost_high) / (p.area_low_m2 + p.area_high_m2))`;
+/** All four ranges filed, and the estimate inside believable limits. */
+const HAS_RATE = sql`(p.cost_low > 0 and p.cost_high > 0 and p.area_low_m2 > 0 and p.area_high_m2 > 0
+  and ${RATE} between ${MIN_RATE_PER_SQM} and ${MAX_RATE_PER_SQM})`;
 const TYPE_KEY = sql`(case when p.project_type in (${sql.join(
   KNOWN_TYPES.map((k) => sql`${k}`),
   sql`, `,
@@ -412,6 +422,19 @@ const LATEST_INVENTORY = sql`
     order by s.fetched_at desc
     limit 1
   ) i on true`;
+
+/** The RERA deadline as ISO text, the same choice `readBasic` makes. Text, so a malformed date cannot fail a query. */
+const PERIOD_END = sql`substring(p.registration_period from '([0-9]{2}/[0-9]{2}/[0-9]{4})[[:space:]]*$')`;
+const DEADLINE = sql`coalesce(p.extended_end_date::text, p.end_date::text,
+  substring(${PERIOD_END} from 7 for 4) || '-' || substring(${PERIOD_END} from 4 for 2) || '-' || substring(${PERIOD_END} from 1 for 2))`;
+/**
+ * How many public health checks call a problem, for where `p` and `i` (LATEST_INVENTORY) are in the query.
+ * Must agree with the "bad" rules for pace and deadline in `health.ts`, the only public checks that can be "bad".
+ */
+const PROBLEMS = sql`(
+  (case when p.progress_overall_pct < 100
+         and round(p.time_elapsed_pct - p.progress_overall_pct) >= ${sql.raw(String(BEHIND_BAD))} then 1 else 0 end)
+  + (case when ${DEADLINE} <= current_date::text and p.progress_overall_pct < 100 then 1 else 0 end))`;
 
 /** The sidebar's filters, for use where `p` and `i` (LATEST_INVENTORY) are in the query. */
 function filterWhere(c: ProjectCriteria): SQL {
@@ -428,10 +451,15 @@ function filterWhere(c: ProjectCriteria): SQL {
   if (c.budgetMax != null) parts.push(sql`p.cost_low <= ${c.budgetMax}`);
   if (c.sizeMinM2 != null) parts.push(sql`p.area_high_m2 >= ${c.sizeMinM2}`);
   if (c.sizeMaxM2 != null) parts.push(sql`p.area_low_m2 <= ${c.sizeMaxM2}`);
+  // "By end of 2027" means still to come by then: a deadline already in the past is a delayed or finished
+  // project, not one being handed over in the window the buyer asked about.
   if (c.possessionByYear != null)
-    parts.push(sql`p.possession_year <= ${c.possessionByYear}`);
+    parts.push(
+      sql`p.possession_year between extract(year from current_date)::int and ${c.possessionByYear}`,
+    );
   if (c.hideFullyBooked) parts.push(sql`not coalesce(${FULLY_BOOKED}, false)`);
   if (c.recentOnly) parts.push(sql`coalesce(${IS_RECENT}, false)`);
+  if (c.hideProblems) parts.push(sql`${PROBLEMS} = 0`);
   return sql.join(parts, sql` and `);
 }
 
@@ -582,7 +610,7 @@ export const LIST_PAGE_SIZE = 50;
 /** ORDER BY for the sidebar. Projects without the sort value always go last. */
 function listOrder(sort: ListSort, rank: SQL | null): SQL {
   const dir = sort.endsWith("asc") ? sql`asc` : sql`desc`;
-  const rate = sql`((p.cost_low + p.cost_high) / (p.area_low_m2 + p.area_high_m2))`;
+  const rate = RATE;
   switch (sort) {
     case "relevance":
       return rank ? sql`${rank} desc, p.id` : sql`p.id`;
@@ -628,7 +656,7 @@ export async function readProjectList(
  * Lean projects with their latest inventory. `where` and `orderBy` may use alias `p`, and `up` if joined.
  * `plottedOnly` drops projects with no usable map location.
  */
-async function projectRows(
+export async function projectRows(
   where: SQL,
   orderBy: SQL,
   join: SQL = sql``,
@@ -638,7 +666,7 @@ async function projectRows(
   const res = await db.execute(sql`
     select p.id, p.name, p.promoter_name, p.project_type, p.address, p.lat, p.lng, p.bad_coordinates,
            p.area_low_m2, p.area_high_m2, p.cost_low, p.cost_high,
-           i.total, i.booked, i.unbooked, i.as_of
+           i.total, i.booked, i.unbooked, i.as_of, ${PROBLEMS} as problems
     from project p
     ${join}
     left join lateral (
@@ -670,6 +698,7 @@ async function projectRows(
         number | null,
         number | null,
       ],
+      problems: Number(r.problems),
     } satisfies MapProject,
     inventory:
       r.total == null
@@ -817,6 +846,7 @@ export async function readBasic(
       areaRange: [p.areaLowM2, p.areaHighM2],
       costRange: [p.costLow, p.costHigh],
     },
+    promoterId: p.promoterId,
     polygon: p.polygon ?? [],
     badCoordinates: p.badCoordinates,
     regNo: p.regNo,
@@ -910,6 +940,18 @@ function deriveQuarters(
       status,
     };
   });
+}
+
+/** A firm's self-declared profile, from its promoter row. */
+export function declaredProfile(pr: typeof t.promoter.$inferSelect): DeclaredProfile {
+  return {
+    groupName: pr.groupName,
+    website: pr.website,
+    experienceYears: pr.experienceYears,
+    projects: pr.declaredProjects,
+    completed: pr.declaredCompleted,
+    ongoing: pr.declaredOngoing,
+  };
 }
 
 /** Assemble the full project view from saved rows. Returns null if detail was never fetched. */
@@ -1053,11 +1095,48 @@ export async function readDetail(
     },
     cost: { land: p.landCost, estimated: p.estimatedCost, total: p.totalCost },
     coveredParking: p.coveredParking,
+    parking: {
+      openM2: p.openParkingM2,
+      coveredM2: p.coveredParkingM2,
+      forSale: p.parkingForSale,
+    },
+    landRecords:
+      p.taluka || p.village || p.tpScheme || p.finalPlotNo || p.revenueSurveyNo || p.citySurveyNo
+        ? {
+            taluka: p.taluka,
+            village: p.village,
+            tpScheme: p.tpScheme,
+            finalPlotNo: p.finalPlotNo,
+            revenueSurveyNo: p.revenueSurveyNo,
+            citySurveyNo: p.citySurveyNo,
+          }
+        : null,
+    certifiedBy: {
+      architect: p.form1Architect
+        ? {
+            name: p.form1Architect,
+            coaRegNo: p.form1CoaRegNo,
+            visitedOn: p.form1SiteVisitOn,
+            submittedOn: p.form1SubmittedOn,
+            pdf: p.form1PdfUid,
+          }
+        : null,
+      engineer: p.form2Engineer
+        ? {
+            name: p.form2Engineer,
+            visitedOn: p.form2SiteVisitOn,
+            submittedOn: p.form2SubmittedOn,
+          }
+        : null,
+    },
     certificateUid: p.certificateUid,
     amenities: amenities.map((a) => ({
       label: a.amenity,
       planned: true,
       done: a.donePct,
+      start: a.plannedStart,
+      end: a.plannedEnd,
+      remarks: a.remarks,
     })),
     collectionBank: p.collectionBankName
       ? {
@@ -1085,7 +1164,8 @@ export async function readDetail(
           incorporated: pr.incorporatedOn,
           registered: pr.registeredOn,
           status: pr.status,
-          partners: partners.filter((x) => !x.isSignatory).map((x) => x.name),
+          district: pr.district,
+          declared: declaredProfile(pr),
           signatory: partners.find((x) => x.isSignatory)?.name ?? null,
         }
       : null,
@@ -1093,11 +1173,7 @@ export async function readDetail(
     engineers: role("engineer"),
     contractors: role("contractor"),
     agents: role("agent"),
-    previous: previous.map((x) => ({
-      name: x.name,
-      status: x.status,
-      address: x.address,
-    })),
+    previous: previous.map(({ id: _id, promoterId: _promoterId, ...x }) => x),
     scores:
       p.progressOverallPct != null || p.timeElapsedPct != null
         ? {
@@ -1114,6 +1190,11 @@ export async function readDetail(
       progress: b.progressPct,
       start: b.startDate,
       end: b.endDate,
+      floors: b.floors,
+      lifts: b.lifts,
+      slabs: b.slabs,
+      slabsDone: b.slabsDone,
+      unitsBooked: b.unitsBooked,
       stages: stages
         .filter((s) => s.blockId === b.id)
         .map((s) => ({
@@ -1121,6 +1202,8 @@ export async function readDetail(
           done: s.donePct,
           start: s.plannedStart,
           end: s.plannedEnd,
+          actualStart: s.actualStart,
+          actualEnd: s.actualEnd,
         })),
     })),
     commonProgress: p.commonAmenitiesPct,
@@ -1321,4 +1404,171 @@ export async function projectsNeedingNearby(opts: {
     lat: Number(r.lat),
     lng: Number(r.lng),
   }));
+}
+
+/** Grid cells per 256px map tile: about 85px squares at any zoom, room for a price tag and the map under it. */
+const PRICE_CELLS_PER_TILE = 3;
+
+/**
+ * The map's price layer for the view: projects binned into a fixed grid (so cells do not jump as the map pans),
+ * the median rate per cell, and the spread across the view for the colour scale. The sidebar filters apply, so a
+ * buyer looking at flats only sees flat prices.
+ */
+export async function readPriceGrid(input: {
+  bbox: Bounds;
+  zoom: number;
+  criteria: ProjectCriteria;
+}): Promise<PriceGrid> {
+  const zoom = Math.min(16, Math.max(6, Math.round(input.zoom)));
+  const size = 360 / 2 ** zoom / PRICE_CELLS_PER_TILE;
+  const b = input.bbox;
+  // One cell more on each side, so cells cut by the screen's edge still count all their projects.
+  const padded = { south: b.south - size, north: b.north + size, west: b.west - size, east: b.east + size };
+  const matching = sql`${LOCATED} and ${filterWhere(input.criteria)}`;
+  const where = sql`${matching} and ${HAS_RATE}`;
+  const [cells, scale] = await Promise.all([
+    // Every matching project is counted, since the cells stand in for the map's grouped counts; only the priced
+    // ones go into the median.
+    db.execute(sql`
+      select floor(p.lat / ${size})::int as j, floor(p.lng / ${size})::int as i,
+             count(*)::int as n,
+             count(*) filter (where ${HAS_RATE})::int as priced,
+             percentile_cont(0.5) within group (order by ${RATE}) filter (where ${HAS_RATE}) as median,
+             avg(p.lat) as lat, avg(p.lng) as lng
+      from project p
+      ${LATEST_INVENTORY}
+      where ${matching} and ${bboxWhere(padded)}
+      group by 1, 2`),
+    db.execute(sql`
+      select count(*)::int as n,
+             percentile_cont(array[0.1, 0.5, 0.9]) within group (order by ${RATE}) as q
+      from project p
+      ${LATEST_INVENTORY}
+      where ${where} and ${bboxWhere(b)}`),
+  ]);
+  const s = scale.rows[0] as { n: number; q: number[] | null } | undefined;
+  return {
+    size,
+    cells: (cells.rows as Record<string, any>[]).map((r) => ({
+      south: Number(r.j) * size,
+      west: Number(r.i) * size,
+      lat: Number(r.lat),
+      lng: Number(r.lng),
+      count: Number(r.n),
+      priced: Number(r.priced),
+      medianPerSqm: Number(r.priced) >= PRICE_MIN_PROJECTS ? Math.round(Number(r.median)) : null,
+    })),
+    scale:
+      s && s.q && s.n >= PRICE_MIN_PROJECTS
+        ? { low: Math.round(s.q[0]!), mid: Math.round(s.q[1]!), high: Math.round(s.q[2]!), count: s.n }
+        : null,
+  };
+}
+
+/** Rings to look in, nearest first: the first with enough projects of the same type is used. */
+const AREA_PRICE_RADII_KM = [2, 5] as const;
+
+/**
+ * The median rate of projects of the same type around this one, excluding itself: within 2 km, or 5 km when
+ * 2 km holds too few. Null when the project has no rate or no location, or the area has too few to compare.
+ */
+export async function readAreaPrice(projectId: number): Promise<AreaPrice | null> {
+  // Distance in km on a flat approximation, fine at these distances.
+  const km = sql`sqrt(power((p.lat - me.lat) * 111.32, 2) + power((p.lng - me.lng) * 111.32 * cos(radians(me.lat)), 2))`;
+  const res = await db.execute(sql`
+    with me as (
+      select p.lat, p.lng, p.project_type from project p where p.id = ${projectId} and ${LOCATED} and ${HAS_RATE}
+    )
+    select ${sql.join(
+      AREA_PRICE_RADII_KM.map(
+        (r) => sql`count(*) filter (where ${km} <= ${r})::int as n_${sql.raw(String(r))},
+          percentile_cont(0.5) within group (order by ${RATE}) filter (where ${km} <= ${r}) as m_${sql.raw(String(r))}`,
+      ),
+      sql`, `,
+    )}
+    from project p, me
+    where p.id <> ${projectId} and ${LOCATED} and ${HAS_RATE}
+      and p.project_type is not distinct from me.project_type
+      and p.lat between me.lat - 0.05 and me.lat + 0.05
+      and p.lng between me.lng - 0.06 and me.lng + 0.06`);
+  const r = res.rows[0] as Record<string, any> | undefined;
+  if (!r) return null;
+  for (const radius of AREA_PRICE_RADII_KM) {
+    const count = Number(r[`n_${radius}`] ?? 0);
+    if (count >= PRICE_MIN_PROJECTS) {
+      return { medianPerSqm: Math.round(Number(r[`m_${radius}`])), count, radiusKm: radius };
+    }
+  }
+  return null;
+}
+
+/**
+ * Replace a promoter's GujRERA track record in one transaction: its `promoter_track_link` rows, the
+ * `project_track` summary of every project they name (last write wins), and `promoter.track_fetched_at`.
+ * An empty record is refused, not saved: every promoter with a project has at least one row, so `[]` means
+ * GujRERA was struggling, and it must not wipe what is saved. Returns false when nothing was written.
+ */
+export async function saveTrackRecord(
+  promoterId: number,
+  d: { links: (Omit<typeof t.promoterTrackLink.$inferInsert, "id" | "promoterId">)[]; projects: (typeof t.projectTrack.$inferInsert)[] },
+  fetchedAt = new Date(),
+): Promise<boolean> {
+  if (d.links.length === 0) return false;
+  return db.transaction(async (tx) => {
+    const updated = await tx
+      .update(t.promoter)
+      .set({ trackFetchedAt: fetchedAt })
+      .where(eq(t.promoter.id, promoterId))
+      .returning({ id: t.promoter.id });
+    if (updated.length === 0) return false;
+    await tx.delete(t.promoterTrackLink).where(eq(t.promoterTrackLink.promoterId, promoterId));
+    for (const part of chunk(d.links, 500)) {
+      await tx.insert(t.promoterTrackLink).values(part.map((x) => ({ ...x, promoterId })));
+    }
+    // Same lock order in every transaction: promoters saved at once share linked projects, and opposite orders
+    // would deadlock.
+    const projects = [...d.projects].sort((a, b) => a.projectId - b.projectId);
+    for (const part of chunk(projects, 500)) {
+      await tx
+        .insert(t.projectTrack)
+        .values(part.map((x) => ({ ...x, fetchedAt })))
+        .onConflictDoUpdate({
+          target: t.projectTrack.projectId,
+          set: {
+            startDate: sql`excluded.start_date`,
+            endDate: sql`excluded.end_date`,
+            qprTotal: sql`excluded.qpr_total`,
+            qprByStatus: sql`excluded.qpr_by_status`,
+            qprSummary: sql`excluded.qpr_summary`,
+            endReportStatus: sql`excluded.end_report_status`,
+            endReportOn: sql`excluded.end_report_on`,
+            complaints: sql`excluded.complaints`,
+            openComplaints: sql`excluded.pending_complaints`,
+            gujreraComplaintCount: sql`excluded.gujrera_complaint_count`,
+            authorityActions: sql`excluded.authority_actions`,
+            openAuthorityActions: sql`excluded.open_authority_actions`,
+            penaltyNotices: sql`excluded.pending_challans`,
+            penaltyNoticesByStatus: sql`excluded.penalty_notices_by_status`,
+            penaltyAmount: sql`excluded.penalty_amount`,
+            fetchedAt: sql`excluded.fetched_at`,
+          },
+        });
+    }
+    return true;
+  });
+}
+
+/**
+ * Promoters owning at least one project whose track record was never fetched or is over a week old (any age with
+ * `all`), oldest first. Used by the bulk track-record script.
+ */
+export async function promotersNeedingTrack(opts: { all?: boolean; limit?: number }): Promise<number[]> {
+  const res = await db.execute(sql`
+    select pr.id from promoter pr
+    where exists (select 1 from project p where p.promoter_id = pr.id)
+      ${opts.all ? sql`` : sql`and (pr.track_fetched_at is null or pr.track_fetched_at < now() - make_interval(days => ${DETAIL_REFRESH_DAYS}))`}
+    order by pr.track_fetched_at asc nulls first, pr.id
+    ${opts.limit ? sql`limit ${opts.limit}` : sql``}
+  `);
+  return (res.rows as { id: number }[]).map((r) => Number(r.id));
 }

@@ -1,4 +1,5 @@
 "use client";
+import { ScrollX } from "@/components/scroll-x";
 import { Badge } from "@niveshghar/ui/components/badge";
 import { Button } from "@niveshghar/ui/components/button";
 import {
@@ -12,8 +13,12 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@niveshghar/ui
 import { Skeleton } from "@niveshghar/ui/components/skeleton";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { PlusIcon, XIcon } from "lucide-react";
+import { toast } from "sonner";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+
+import { loginHref } from "@/lib/login-redirect";
 
 import { authClient } from "@/lib/auth-client";
 import { trpc } from "@/utils/trpc";
@@ -30,12 +35,25 @@ import {
   soldPercent,
 } from "./constants";
 import { fmtDate, filingSummary, type ProjectDetail } from "./detail";
+import { setCompareList, useCompareList } from "./compare-list";
 import { useDetail } from "./detail-tabs";
+import { Photo } from "./photo";
 import { photoUrl } from "./photos";
 import type { ProjectBasic, Property } from "./types";
 import { useAreaUnit } from "./use-area-unit";
 
 /** Same as opening the project: fetches its details from GujRERA if our copy is missing or old. */
+/** A cover from GujRERA, or a plain panel when there is none or it fails to load. */
+function Cover({ uid }: { uid: string | null | undefined }) {
+  const [failed, setFailed] = useState(false);
+  if (!uid || failed) return <div className="aspect-video w-full border bg-muted" />;
+  return (
+    <div className="aspect-video w-full border bg-muted">
+      <Photo key={uid} src={photoUrl(uid)} alt="" className="size-full object-cover" onError={() => setFailed(true)} />
+    </div>
+  );
+}
+
 function RefreshDetail({ p }: { p: Property }) {
   useDetail(p);
   return null;
@@ -88,13 +106,35 @@ export default function CompareProjects({ ids }: { ids: number[] }) {
   });
   const saved = useQuery({ ...trpc.rera.saved.queryOptions(), enabled: signedIn });
 
-  const go = (next: number[]) => router.replace(next.length ? `/compare?ids=${next.join(",")}` : "/compare");
+  const remembered = useCompareList();
+  // After a removal, focus the next remove button (or the page heading), since the pressed one is gone.
+  const refocus = useRef<number | null>(null);
+  useEffect(() => {
+    if (refocus.current == null) return;
+    const buttons = document.querySelectorAll<HTMLElement>("[data-remove-compare]");
+    const target = buttons[Math.min(refocus.current, buttons.length - 1)] ?? document.querySelector<HTMLElement>("main h1");
+    refocus.current = null;
+    target?.focus();
+    // Keyed on the ids as text: the array is new on every render, and only the URL changing means it is done.
+  }, [ids.join(",")]);
+  const go = (next: number[]) => {
+    setCompareList(next);
+    router.replace(next.length ? `/compare?ids=${next.join(",")}` : "/compare");
+  };
+  // A link naming projects becomes the remembered list. With none named, open the remembered list.
+  const urlIds = ids.join(",");
+  useEffect(() => {
+    if (urlIds) setCompareList(urlIds.split(",").map(Number));
+  }, [urlIds]);
+  useEffect(() => {
+    if (!urlIds && remembered.length) router.replace(`/compare?ids=${remembered.join(",")}`);
+  }, [urlIds, remembered, router]);
   const choices = (saved.data?.markers ?? []).filter((p) => !ids.includes(p.id));
   const projects: (ProjectBasic | undefined)[] = basics.map((q) => q.data);
 
   const addButton = ids.length < MAX_COMPARED && signedIn && choices.length > 0 && (
     <DropdownMenu>
-      <DropdownMenuTrigger render={<Button variant="outline" size="sm" />}>
+      <DropdownMenuTrigger render={<Button variant="outline" size="sm" className="max-md:h-10" />}>
         <PlusIcon data-icon="inline-start" />
         Add saved project
       </DropdownMenuTrigger>
@@ -122,18 +162,31 @@ export default function CompareProjects({ ids }: { ids: number[] }) {
     />
   );
 
-  const filingCell = (d: ProjectDetail | null | undefined, pending: boolean, show: (d: ProjectDetail) => React.ReactNode) => {
+  const filingCell = (q: (typeof details)[number] | undefined, show: (d: ProjectDetail) => React.ReactNode) => {
+    const d = q?.data?.detail;
     if (!signedIn) {
       return sessionPending ? (
         <Skeleton className="h-5 w-24" />
       ) : (
-        <Link href="/login" className="text-xs text-primary underline-offset-4 hover:underline">
+        <Link href={loginHref(ids.length ? `/compare?ids=${ids.join(",")}` : "/compare")} className="relative text-xs text-primary underline-offset-4 after:absolute after:-inset-x-1 after:-inset-y-3.5 hover:underline">
           Log in to see
         </Link>
       );
     }
-    if (pending) return <Skeleton className="h-5 w-24" />;
-    return d ? show(d) : <span className="text-muted-foreground">Not available yet</span>;
+    if (q?.isPending) return <Skeleton className="h-5 w-24" />;
+    if (d) return show(d);
+    // A failed load is not the same as no filings yet, and it can be tried again.
+    if (q?.isError) {
+      return (
+        <span className="flex flex-wrap items-center gap-1.5 text-muted-foreground">
+          Could not load
+          <Button variant="link" size="xs" className="h-auto p-0" disabled={q.isFetching} onClick={() => void q.refetch()}>
+            Retry
+          </Button>
+        </span>
+      );
+    }
+    return <span className="text-muted-foreground">Not available yet</span>;
   };
 
   const rates = projects.map((b) => (b ? pricePerArea(b.project, unit) : null));
@@ -142,10 +195,10 @@ export default function CompareProjects({ ids }: { ids: number[] }) {
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 p-4">
+      <div className="flex w-full flex-col gap-4 p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex flex-col gap-1">
-            <h1 className="text-2xl font-semibold">Compare projects</h1>
+            <h1 tabIndex={-1} className="text-2xl font-semibold outline-none">Compare projects</h1>
             <p className="text-sm text-muted-foreground">Up to {MAX_COMPARED} projects side by side, from GujRERA filings.</p>
           </div>
           {addButton}
@@ -156,44 +209,34 @@ export default function CompareProjects({ ids }: { ids: number[] }) {
             <EmptyHeader>
               <EmptyTitle>No projects to compare yet</EmptyTitle>
               <EmptyDescription>
-                {sessionPending
-                  ? "Loading your saved projects…"
-                  : !signedIn
-                    ? "Log in and save projects to compare them here."
-                    : choices.length > 0
-                      ? "Use Add saved project above to pick up to 3."
-                      : "Save a few projects first, then come back to compare them."}
+                {`Press Compare on any project, on the map or its page, to add it here. Up to ${MAX_COMPARED} at a time.`}
+                {signedIn && choices.length > 0 && " Or use Add saved project above."}
               </EmptyDescription>
             </EmptyHeader>
-            {!sessionPending && !signedIn && (
-              <Button size="sm" nativeButton={false} render={<Link href="/login" />}>
-                Log in
-              </Button>
-            )}
-            {signedIn && choices.length === 0 && !saved.isPending && (
-              <Button variant="outline" size="sm" nativeButton={false} render={<Link href="/" />}>
-                Find projects
-              </Button>
-            )}
+            <Button variant="outline" size="sm" nativeButton={false} render={<Link href="/search" />}>
+              Find projects
+            </Button>
           </Empty>
         ) : (
-          <div className="overflow-x-auto border">
+          <ScrollX pad="6rem">
             {signedIn && projects.map((b) => b && <RefreshDetail key={b.project.id} p={b.project} />)}
-            <table className="w-full border-collapse">
+            {/* Figures in every column line up digit for digit. */}
+            <table className="w-full border-collapse tabular-nums">
               <thead>
                 <tr className="align-top">
                   <td className="sticky left-0 z-10 w-36 bg-background p-3 max-md:w-24 max-md:min-w-24 max-md:p-2" />
                   {ids.map((id, i) => {
                     const b = projects[i];
                     return (
-                      <th key={id} scope="col" className="min-w-52 p-3 text-left font-normal max-md:min-w-40 max-md:p-2">
+                      <th
+                        key={id}
+                        scope="col"
+                        // Equal columns, so names and photos line up whatever their content.
+                        style={{ width: `${100 / ids.length}%` }}
+                        className="min-w-52 snap-start p-3 text-left font-normal max-md:min-w-40 max-md:p-2"
+                      >
                         <div className="flex flex-col gap-2">
-                          {b?.coverUid ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img src={photoUrl(b.coverUid)} alt="" className="aspect-video w-full border object-cover" />
-                          ) : (
-                            <div className="aspect-video w-full border bg-muted" />
-                          )}
+                          <Cover key={b?.coverUid} uid={b?.coverUid} />
                           <div className="flex items-start justify-between gap-2">
                             {b ? (
                               <Link href={`/projects/${id}`} className="min-w-0 text-sm font-medium underline-offset-4 hover:underline">
@@ -207,8 +250,17 @@ export default function CompareProjects({ ids }: { ids: number[] }) {
                             <Button
                               variant="ghost"
                               size="icon-xs"
+                              className="max-md:size-10"
                               aria-label={`Remove ${b?.project.name ?? "project"} from comparison`}
-                              onClick={() => go(ids.filter((x) => x !== id))}
+                              data-remove-compare
+                              onClick={() => {
+                                refocus.current = i;
+                                const before = ids;
+                                go(ids.filter((x) => x !== id));
+                                toast(`Removed ${b?.project.name ?? "project"} from comparison`, {
+                                  action: { label: "Undo", onClick: () => go(before) },
+                                });
+                              }}
                             >
                               <XIcon />
                             </Button>
@@ -287,7 +339,7 @@ export default function CompareProjects({ ids }: { ids: number[] }) {
                   );
                 })}
                 {row("Quarterly filings", (_, i) =>
-                  filingCell(details[i]?.data?.detail, !!details[i]?.isPending, (d) => {
+                  filingCell(details[i], (d) => {
                     const f = filingSummary(d);
                     return (
                       <span className="flex flex-wrap items-center gap-1.5">
@@ -298,13 +350,13 @@ export default function CompareProjects({ ids }: { ids: number[] }) {
                   }),
                 )}
                 {row("Annual filings", (_, i) =>
-                  filingCell(details[i]?.data?.detail, !!details[i]?.isPending, (d) => `${filingSummary(d).annual} filed`),
+                  filingCell(details[i], (d) => `${filingSummary(d).annual} filed`),
                 )}
                 {row("Address", (b) => b.project.address ?? NOT_AVAILABLE)}
                 {row("RERA number", (b) => <span className="break-all font-mono text-xs">{b.regNo}</span>)}
               </tbody>
             </table>
-          </div>
+          </ScrollX>
         )}
 
         {ids.length > 0 && (

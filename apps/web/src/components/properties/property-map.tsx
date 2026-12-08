@@ -1,21 +1,34 @@
 "use client";
+import type { ProjectCriteria } from "@niveshghar/api/rera/types";
+import { cn } from "@niveshghar/ui/lib/utils";
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 
-import { contains, distanceKm, fitView, shiftedCenter } from "@/components/map/geo";
+import { contains, distanceKm, fitView, screenPoint, shiftedCenter } from "@/components/map/geo";
 import MapCanvas from "@/components/map/map-canvas";
+import { useMapProvider } from "@/components/map/provider";
 import type { Bounds, LatLng, MapCamera, MapMarker, SettledView } from "@/components/map/types";
+import { trpc } from "@/utils/trpc";
 
-import { colorFor, hasLocation, type InventoryMap, inrCompact, pricePerArea, soldPercent, AREA_UNIT_INFO } from "./constants";
+import { colorFor, hasLocation, type InventoryMap, inrCompact, PIN_ZOOM, pricePerArea, soldPercent, AREA_UNIT_INFO } from "./constants";
 import type { MapView } from "./map-state";
 import type { Place } from "./place-search";
+import { NearbyKey, nearbyMarkers } from "./nearby-markers";
+import { MapLayersPanel, useMapLayers } from "./map-layers";
 import { MY_LOCATION_ID } from "./use-my-location";
 import { useAreaUnit } from "./use-area-unit";
 import type { MapCluster, Property } from "./types";
 
 const AHMEDABAD: LatLng = { lat: 23.0225, lng: 72.5714 };
 const DEFAULT_ZOOM = 14;
-const PIN_ZOOM = 15;
 const MAX_PINS = 300;
+/** Project names show under pins from this zoom. */
+const LABEL_ZOOM = 16;
+/** Long names would cover the neighbours' pins. */
+const shortName = (name: string) => {
+  const clean = name.replace(/\s+/g, " ").trim();
+  return clean.length > 26 ? `${clean.slice(0, 25).trimEnd()}…` : clean;
+};
 const RING_COLOR = "#111827";
 const CLUSTER_COLOR = "#1f2937";
 const CLUSTER_PREFIX = "cluster:";
@@ -67,21 +80,47 @@ function FitOnce({
 const FOCUS_ZOOM = 16;
 /** Width of the preview card on the right; the project is centred in the free space beside it. */
 const PREVIEW_WIDTH = 344;
+/** How far inside the uncovered area a picked project must be for the map to stay put, clear of the controls. */
+const CLEAR_MARGIN = 56;
+/** The hover card is w-72 (288px); its height is about 170px with a two-line promoter. */
+const HOVER_SIZE = { width: 288, height: 170 };
+const HOVER_GAP = 16;
+
+function hoverPosition(at: { x: number; y: number }, map: { width: number; height: number } | undefined) {
+  const flipX = map && at.x + HOVER_GAP + HOVER_SIZE.width > map.width;
+  const flipY = map && at.y + HOVER_GAP + HOVER_SIZE.height > map.height;
+  return {
+    left: flipX ? at.x - HOVER_GAP - HOVER_SIZE.width : at.x + HOVER_GAP,
+    top: flipY ? Math.max(0, at.y - HOVER_GAP - HOVER_SIZE.height) : at.y + HOVER_GAP,
+  };
+}
 
 /**
  * When the user picks a project, fly to it in one continuous move: up and out, across, then down onto it,
  * so the eye can follow the whole way. The project ends up in the middle of the part of the map the preview
- * card does not cover. Restoring a saved selection never moves the map (`focus` stays null then). Picking
- * another project mid-flight starts a new flight from where the camera is.
+ * card does not cover. A project already in plain view, close enough to see its streets, stays where it is:
+ * sliding a pin away from the pointer that just clicked it looks like the map jumped. Restoring a saved
+ * selection never moves the map (`focus` stays null then). Picking another project mid-flight starts a new
+ * flight from where the camera is.
  */
 function GlideToFocus({ camera, focus }: { camera: MapCamera | null; focus: LatLng | null }) {
   useEffect(() => {
     if (!camera || !focus) return;
     const view = camera.getView();
+    const size = camera.getSize();
+    const phone = window.matchMedia("(max-width: 767px)").matches;
+    if (view.zoom >= FOCUS_ZOOM) {
+      const at = screenPoint(focus, view, size);
+      // The uncovered area: left of the card on wide screens, above the bottom sheet (up to 75% tall) on phones.
+      const right = phone ? size.width : size.width - PREVIEW_WIDTH;
+      const bottom = phone ? size.height * 0.25 : size.height;
+      if (at.x >= CLEAR_MARGIN && at.x <= right - CLEAR_MARGIN && at.y >= CLEAR_MARGIN && at.y <= bottom - CLEAR_MARGIN) return;
+    }
     const zoom = Math.min(camera.getMaxZoom(), Math.max(view.zoom, FOCUS_ZOOM));
-    // Shift the centre so the project sits in the middle of the uncovered area, if the map is wide enough.
-    const shift = camera.getSize().width > 760 ? PREVIEW_WIDTH / 2 : 0;
-    const center = shiftedCenter(focus, zoom, shift);
+    // Shift the centre so the project sits in the middle of the uncovered area.
+    const center = phone
+      ? shiftedCenter(focus, zoom, 0, size.height * 0.35)
+      : shiftedCenter(focus, zoom, PREVIEW_WIDTH / 2);
 
     if (prefersReducedMotion()) {
       camera.setView(center, zoom);
@@ -126,6 +165,10 @@ type Props = {
   /** Picked in the map's place search. */
   place: Place | null;
   onViewChange: (v: { zoom: number; bbox: Bounds }) => void;
+  /** The sidebar filters, so the price layer describes the same projects. */
+  criteria: ProjectCriteria;
+  /** The whole map with no search: the price layer's area tags can then stand in for the grouped counts. */
+  browsing: boolean;
   onMoved: (v: MapView) => void;
   onSelect: (p: MapPick) => void;
 };
@@ -145,6 +188,8 @@ export default function PropertyMap({
   focus,
   place,
   onViewChange,
+  criteria,
+  browsing,
   onMoved,
   onSelect,
 }: Props) {
@@ -157,6 +202,16 @@ export default function PropertyMap({
     bounds: null,
   });
 
+  const layers = useMapLayers(view.zoom, view.bounds, criteria, browsing);
+  const google = useMapProvider() === "google";
+  // Around the selected project: its nearest school, temple, metro, and anything worth knowing.
+  const nearby = useQuery({
+    ...trpc.rera.nearby.queryOptions({ id: selected?.id ?? 0 }),
+    enabled: !!selected,
+    staleTime: 5 * 60_000,
+    retry: 1,
+  });
+  const places = selected ? nearbyMarkers(nearby.data?.data, selected.id) : [];
   const visible = properties.filter(hasLocation);
   const byId = new Map<string, Property>(visible.map((p) => [String(p.id), p]));
   const clusterByKey = new Map(clusters.map((c) => [c.key, c]));
@@ -172,10 +227,26 @@ export default function PropertyMap({
     lng: p.lng,
     color: colorFor(p.projectType),
     kind,
+    // Names only once pins show: zoomed out, they would pile on top of each other.
+    label: kind === "pin" && view.zoom >= LABEL_ZOOM ? shortName(p.name) : undefined,
   });
-  const markers: MapMarker[] =
-    view.zoom < PIN_ZOOM ? visible.map((p) => toMarker(p, "dot")) : pins.map((p) => toMarker(p, "pin"));
-  for (const c of clusters) {
+  /**
+   * While browsing, each area's tag (project count, plus its price with the Price layer on) replaces the dots and
+   * grouped counts, so turning prices on or off keeps the same groups in the same places. A search keeps its own
+   * results; if the grid has not loaded or has too many cells, the server's grouped counts show instead.
+   */
+  const priceGroups = browsing && layers.price.grouping;
+  // Stations go first so projects draw over them.
+  const markers: MapMarker[] = [
+    ...layers.stations,
+    ...places,
+    ...(priceGroups
+      ? layers.price.tags
+      : view.zoom < PIN_ZOOM
+        ? visible.map((p) => toMarker(p, "dot"))
+        : pins.map((p) => toMarker(p, "pin"))),
+  ];
+  for (const c of priceGroups ? [] : clusters) {
     markers.push(
       c.projectId != null
         ? { id: String(c.projectId), lat: c.lat, lng: c.lng, color: colorFor(c.projectType), kind: "dot" }
@@ -187,13 +258,13 @@ export default function PropertyMap({
     markers.push({ id: String(selected.id), lat: selected.lat, lng: selected.lng, color: RING_COLOR, kind: "ring" });
   }
 
-  const outlines = visible.flatMap((p) => {
+  const outlines = !layers.outlines ? [] : visible.flatMap((p) => {
     const path = polygons[p.id];
     return path ? [{ id: String(p.id), path, color: colorFor(p.projectType) }] : [];
   });
 
   /** Into the group, framing just the projects it holds. */
-  const openCluster = (c: MapCluster) => {
+  const openCluster = (c: Pick<MapCluster, "bounds">) => {
     if (!camera) return;
     const current = camera.getView();
     const fit = fitView(c.bounds, camera.getSize(), 48, FOCUS_ZOOM);
@@ -204,6 +275,8 @@ export default function PropertyMap({
 
   const report = ({ zoom, bounds }: SettledView) => {
     setView({ zoom, bounds });
+    // The pointer is no longer where it was over the map, so the card it opened would point at nothing.
+    setHover(null);
     const r = (n: number) => Math.round(n * 1000) / 1000;
     onViewChange({
       zoom,
@@ -217,10 +290,19 @@ export default function PropertyMap({
         start={{ center: start ? { lat: start.lat, lng: start.lng } : AHMEDABAD, zoom: start?.zoom ?? DEFAULT_ZOOM }}
         markers={markers}
         outlines={outlines}
+        lines={layers.lines}
+        areas={layers.areas}
+        overlay={layers.overlay}
+        transit={layers.googleTransit}
         onReady={setCamera}
         onViewChange={report}
         onMoved={({ center, zoom }) => onMoved({ lat: center.lat, lng: center.lng, zoom })}
         onMarkerClick={(id) => {
+          const cell = layers.price.cellBounds.get(id);
+          if (cell) {
+            openCluster({ bounds: cell });
+            return;
+          }
           const cluster = id.startsWith(CLUSTER_PREFIX) ? clusterByKey.get(id.slice(CLUSTER_PREFIX.length)) : undefined;
           if (cluster) {
             openCluster(cluster);
@@ -238,12 +320,33 @@ export default function PropertyMap({
       />
       <FitOnce camera={camera} fitKey={fitKey} area={fitTo} restored={!!start} savedView={savedView} />
       <GlideToFocus camera={camera} focus={focus} />
+      {/*
+        Bottom left on a desktop, where the project preview (top right) cannot cover it. On a phone the preview
+        is a bottom sheet, so it stays top right, under Google's map type menu.
+      */}
+      <div
+        className={cn(
+          // The same edge gap and left line as the place search at the top (top-3 left-12).
+          "absolute bottom-3 left-12 z-[1000] flex flex-col items-start gap-1.5 max-md:top-14 max-md:right-2.5 max-md:bottom-auto max-md:left-auto max-md:items-end",
+          // Google puts its map type bar in that corner, so sit above it there.
+          google && "md:bottom-16",
+        )}
+      >
+        <MapLayersPanel layers={layers} />
+        {/* Hidden on phones, where the project preview covers this corner. */}
+        <NearbyKey markers={places} className="max-md:hidden" />
+      </div>
       <FlyToPlace camera={camera} place={place} />
 
-      {hover && (
+      {/*
+        Only while its project is still drawn: zooming can swap a dot for an area tag under the pointer, and a
+        marker taken off the map never reports the pointer leaving it.
+      */}
+      {hover && markers.some((m) => m.id === String(hover.p.id) && (m.kind === "dot" || m.kind === "pin")) && (
         <div
           className="pointer-events-none absolute z-[1100] w-72 border max-md:hidden bg-popover p-3 text-popover-foreground shadow-lg"
-          style={{ left: hover.x + 16, top: hover.y + 16 }}
+          // Flips to the other side of the pointer near the right or bottom edge, so it stays on the map.
+          style={hoverPosition(hover, camera?.getSize())}
         >
           <div className="mb-1 flex items-center gap-2">
             <span className="inline-block size-2.5 shrink-0 rounded-full" style={{ background: colorFor(hover.p.projectType) }} />
@@ -265,7 +368,7 @@ export default function PropertyMap({
             <dt className="text-muted-foreground">Units sold</dt>
             <dd className="font-semibold">
               {inventory[hover.p.id]
-                ? `${inventory[hover.p.id]!.booked}/${inventory[hover.p.id]!.total} (${soldPercent(inventory[hover.p.id])}%)`
+                ? `${inventory[hover.p.id]!.booked.toLocaleString("en-IN")}/${inventory[hover.p.id]!.total.toLocaleString("en-IN")} (${soldPercent(inventory[hover.p.id])}%)`
                 : "—"}
             </dd>
           </dl>

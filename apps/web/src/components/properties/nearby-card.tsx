@@ -12,19 +12,21 @@ import { Skeleton } from "@niveshghar/ui/components/skeleton";
 import { useQuery } from "@tanstack/react-query";
 import { Loader2Icon, LogInIcon } from "lucide-react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 
 import { authClient } from "@/lib/auth-client";
+import { loginHref } from "@/lib/login-redirect";
 import { queryClient, trpc, trpcClient } from "@/utils/trpc";
 
-const distance = (m: number) => (m < 1000 ? `${m} m` : `${(m / 1000).toFixed(m < 10_000 ? 1 : 0)} km`);
-const radiusText = (m: number) => (m < 1000 ? `${m} m` : `${m / 1000} km`);
+import { distance, GROUP_COLORS } from "./nearby-markers";
+const radiusText = (m: number) => (m < 1000 ? `${m}\u00a0m` : `${m / 1000}\u00a0km`);
 
 /**
  * Saved nearby places for everyone. For a signed-in user, when they are missing or a month old, this browser
  * looks them up on OpenStreetMap (the servers are slow, so not on our server) and submits them for the next visitor.
  */
 function useNearby(id: number, point: { lat: number; lng: number }) {
-  const { data: session } = authClient.useSession();
+  const { data: session, isPending: sessionPending } = authClient.useSession();
   const signedIn = !!session;
   const view = useQuery({ ...trpc.rera.nearby.queryOptions({ id }), staleTime: 5 * 60_000, retry: 1 });
   const refresh = useQuery({
@@ -40,7 +42,7 @@ function useNearby(id: number, point: { lat: number; lng: number }) {
       return true;
     },
   });
-  return { signedIn, view, refresh };
+  return { signedIn, sessionPending, view, refresh };
 }
 
 function Rows({ data }: { data: NearbyData }) {
@@ -49,12 +51,17 @@ function Rows({ data }: { data: NearbyData }) {
       {NEARBY_GROUPS.map((g) => {
         const cats = NEARBY_CATEGORIES.filter((c) => c.group === g.key);
         const caution = g.key === "caution";
-        // Worth-knowing items only matter when present; the rest show "none mapped" so a gap is visible.
-        const shown = caution ? cats.filter((c) => (data[c.key]?.within ?? 0) > 0) : cats;
+        // Worth-knowing items only matter when present; the rest show "none mapped" so a gap is visible. A
+        // category missing from an older saved copy is left out rather than shown as "none mapped".
+        const shown = cats.filter((c) => data[c.key] && (!caution || data[c.key]!.within > 0));
         if (shown.length === 0) return null;
         return (
           <section key={g.key} className="flex flex-col gap-2">
-            <h3 className="text-xs font-medium text-muted-foreground">{g.label}</h3>
+            <h3 className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+              {/* The same colour as this group's markers on the map above. */}
+              <span aria-hidden className="inline-block size-2 rounded-full" style={{ background: GROUP_COLORS[g.key] }} />
+              {g.label}
+            </h3>
             <ul className="flex flex-col gap-1.5 text-sm">
               {shown.map((c) => {
                 const d = data[c.key];
@@ -91,7 +98,8 @@ function Rows({ data }: { data: NearbyData }) {
 }
 
 export default function NearbyCard({ id, point }: { id: number; point: { lat: number; lng: number } }) {
-  const { signedIn, view, refresh } = useNearby(id, point);
+  const { signedIn, sessionPending, view, refresh } = useNearby(id, point);
+  const pathname = usePathname();
   const data = view.data?.data ?? null;
 
   return (
@@ -113,7 +121,7 @@ export default function NearbyCard({ id, point }: { id: number; point: { lat: nu
               </p>
             )}
           </>
-        ) : view.isPending ? (
+        ) : view.isPending || sessionPending ? (
           <div className="flex flex-col gap-2">
             <Skeleton className="h-4 w-2/3" />
             <Skeleton className="h-4 w-1/2" />
@@ -128,14 +136,26 @@ export default function NearbyCard({ id, point }: { id: number; point: { lat: nu
             <Skeleton className="h-4 w-2/3" />
             <Skeleton className="h-4 w-1/2" />
           </div>
-        ) : refresh.isError ? (
-          <p className="text-sm text-muted-foreground">Could not load nearby places right now. Try again in a little while.</p>
+        ) : view.isError || refresh.isError ? (
+          <div role="alert" className="flex flex-col items-start gap-2">
+            <p className="text-sm text-muted-foreground">
+              {view.isError ? "Could not load nearby places." : "OpenStreetMap is busy right now, so nearby places could not be looked up."}
+            </p>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={view.isFetching}
+              onClick={() => void (view.isError ? view.refetch() : refresh.refetch())}
+            >
+              Retry
+            </Button>
+          </div>
         ) : !signedIn ? (
           <div className="flex flex-col gap-3">
-            <p className="text-sm text-muted-foreground">Login to look up schools, hospitals, transport and more around this project.</p>
-            <Button size="sm" className="self-start" nativeButton={false} render={<Link href="/login" />}>
+            <p className="text-sm text-muted-foreground">Log in to look up schools, hospitals, transport and more around this project.</p>
+            <Button size="sm" className="self-start" nativeButton={false} render={<Link href={loginHref(pathname)} />}>
               <LogInIcon data-icon="inline-start" />
-              Login
+              Log in
             </Button>
           </div>
         ) : (

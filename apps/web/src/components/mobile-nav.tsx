@@ -4,18 +4,23 @@ import {
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@niveshghar/ui/components/dropdown-menu";
 import { cn } from "@niveshghar/ui/lib/utils";
+import { UserCircleIcon } from "@phosphor-icons/react";
 import { CircleUserIcon, LogInIcon, LogOutIcon, MonitorIcon, MoonIcon, SunIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTheme } from "next-themes";
 
 import { authClient } from "@/lib/auth-client";
+import { loginHref } from "@/lib/login-redirect";
 
-import { isNavActive, NAV } from "./app-sidebar";
+import { isLanding, isNavActive, MORE_NAV, NAV, navWeight } from "./app-sidebar";
+import { useCompareList } from "./properties/compare-list";
 import UserAvatar from "./user-avatar";
 import { useSignOut } from "./user-menu";
 
@@ -26,11 +31,15 @@ const tone = (active: boolean) => (active ? "text-primary" : "text-muted-foregro
 /** The phone's stand-in for the sidebar. Theme and account share a tab, since a tab bar has room for five. */
 export default function MobileNav() {
   const pathname = usePathname();
-  const { setTheme } = useTheme();
+  const { theme, setTheme } = useTheme();
   const { data: session } = authClient.useSession();
   const signOut = useSignOut();
   const user = session?.user;
-  const accountActive = pathname.startsWith("/profile") || pathname.startsWith("/login");
+  const comparing = useCompareList().length;
+  const accountActive =
+    pathname.startsWith("/profile") || pathname.startsWith("/login") || MORE_NAV.some((n) => pathname.startsWith(n.href));
+
+  if (isLanding(pathname)) return null;
 
   return (
     <nav
@@ -41,7 +50,15 @@ export default function MobileNav() {
         const active = isNavActive(href, pathname);
         return (
           <Link key={href} href={href} aria-current={active ? "page" : undefined} className={cn(TAB, tone(active))}>
-            <Icon aria-hidden />
+            <span className="relative">
+              <Icon aria-hidden weight={navWeight(active)} />
+              {href === "/compare" && comparing > 0 && (
+                <span className="absolute -top-1.5 -right-2.5 flex size-4 items-center justify-center rounded-full bg-primary text-[10px] leading-none text-primary-foreground">
+                  {comparing}
+                  <span className="sr-only"> projects to compare</span>
+                </span>
+              )}
+            </span>
             {label}
           </Link>
         );
@@ -49,10 +66,10 @@ export default function MobileNav() {
 
       <DropdownMenu>
         <DropdownMenuTrigger className={cn(TAB, tone(accountActive))}>
-          {user ? <UserAvatar name={user.name} image={user.image} /> : <CircleUserIcon aria-hidden />}
+          {user ? <UserAvatar name={user.name} image={user.image} className="size-5 rounded-sm text-[9px]" /> : <UserCircleIcon aria-hidden weight={navWeight(accountActive)} />}
           Account
         </DropdownMenuTrigger>
-        <DropdownMenuContent side="top" align="end" className="w-64 bg-card">
+        <DropdownMenuContent side="top" align="end" className="w-64 bg-card [&_[role^=menuitem]]:min-h-10">
           {user && (
             <>
               <div className="flex min-w-0 flex-col p-2">
@@ -63,33 +80,39 @@ export default function MobileNav() {
             </>
           )}
           <DropdownMenuGroup>
+            {MORE_NAV.map(({ href, label, icon: Icon }) => (
+              <DropdownMenuItem key={href} render={<Link href={href} />}>
+                <Icon />
+                {label}
+              </DropdownMenuItem>
+            ))}
             {user ? (
               <DropdownMenuItem render={<Link href="/profile" />}>
                 <CircleUserIcon />
                 Profile
               </DropdownMenuItem>
             ) : (
-              <DropdownMenuItem render={<Link href="/login" />}>
+              <DropdownMenuItem render={<Link href={pathname.startsWith("/login") ? "/login" : loginHref(pathname)} />}>
                 <LogInIcon />
-                Login
+                Log in
               </DropdownMenuItem>
             )}
           </DropdownMenuGroup>
           <DropdownMenuSeparator />
-          <DropdownMenuGroup>
-            <DropdownMenuItem onClick={() => setTheme("light")}>
+          <DropdownMenuRadioGroup value={theme} onValueChange={setTheme}>
+            <DropdownMenuRadioItem value="light">
               <SunIcon />
               Light theme
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => setTheme("dark")}>
+            </DropdownMenuRadioItem>
+            <DropdownMenuRadioItem value="dark">
               <MoonIcon />
               Dark theme
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => setTheme("system")}>
+            </DropdownMenuRadioItem>
+            <DropdownMenuRadioItem value="system">
               <MonitorIcon />
               System theme
-            </DropdownMenuItem>
-          </DropdownMenuGroup>
+            </DropdownMenuRadioItem>
+          </DropdownMenuRadioGroup>
           {user && (
             <>
               <DropdownMenuSeparator />
