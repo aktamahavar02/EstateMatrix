@@ -1505,15 +1505,15 @@ export async function readAreaPrice(projectId: number): Promise<AreaPrice | null
 /**
  * Replace a promoter's GujRERA track record in one transaction: its `promoter_track_link` rows, the
  * `project_track` summary of every project they name (last write wins), and `promoter.track_fetched_at`.
- * An empty record is refused, not saved: every promoter with a project has at least one row, so `[]` means
- * GujRERA was struggling, and it must not wipe what is saved. Returns false when nothing was written.
+ * An empty record (GujRERA's empty 204, or a `[]` when it struggles) only stamps `track_fetched_at`: saved rows
+ * are kept, and the promoter waits out the refresh interval instead of being asked again every run. Returns
+ * false when the promoter is not in the database.
  */
 export async function saveTrackRecord(
   promoterId: number,
   d: { links: (Omit<typeof t.promoterTrackLink.$inferInsert, "id" | "promoterId">)[]; projects: (typeof t.projectTrack.$inferInsert)[] },
   fetchedAt = new Date(),
 ): Promise<boolean> {
-  if (d.links.length === 0) return false;
   return db.transaction(async (tx) => {
     const updated = await tx
       .update(t.promoter)
@@ -1521,6 +1521,8 @@ export async function saveTrackRecord(
       .where(eq(t.promoter.id, promoterId))
       .returning({ id: t.promoter.id });
     if (updated.length === 0) return false;
+    // An empty list only stamps the promoter, so it waits out the refresh interval; saved rows are kept.
+    if (d.links.length === 0) return true;
     await tx.delete(t.promoterTrackLink).where(eq(t.promoterTrackLink.promoterId, promoterId));
     for (const part of chunk(d.links, 500)) {
       await tx.insert(t.promoterTrackLink).values(part.map((x) => ({ ...x, promoterId })));
@@ -1558,15 +1560,32 @@ export async function saveTrackRecord(
   });
 }
 
+/** Promoters owning at least one project, whatever their activity or track-record age (for replaying saved responses). */
+export async function promotersWithProjects(): Promise<number[]> {
+  const res = await db.execute(sql`select distinct promoter_id as id from project where promoter_id is not null`);
+  return (res.rows as { id: number }[]).map((r) => Number(r.id));
+}
+
+/** A project counts as active when it filed a quarterly or annual progress report within this many years. */
+const TRACK_ACTIVE_YEARS = 2;
+
 /**
- * Promoters owning at least one project whose track record was never fetched or is over a week old (any age with
- * `all`), oldest first. Used by the bulk track-record script.
+ * Promoters whose track record was never fetched or is over DETAIL_REFRESH_DAYS old, owning at least one active
+ * project (a progress filing in the last TRACK_ACTIVE_YEARS; any project with `all`), oldest first. Used by the bulk
+ * track-record script.
  */
 export async function promotersNeedingTrack(opts: { all?: boolean; limit?: number }): Promise<number[]> {
+  const since = sql`now() - make_interval(years => ${TRACK_ACTIVE_YEARS})`;
   const res = await db.execute(sql`
     select pr.id from promoter pr
-    where exists (select 1 from project p where p.promoter_id = pr.id)
-      ${opts.all ? sql`` : sql`and (pr.track_fetched_at is null or pr.track_fetched_at < now() - make_interval(days => ${DETAIL_REFRESH_DAYS}))`}
+    where exists (
+      select 1 from project p where p.promoter_id = pr.id
+        ${opts.all ? sql`` : sql`and (
+          exists (select 1 from quarter_filing q where q.project_id = p.id and q.submitted_on >= ${since})
+          or exists (select 1 from annual_filing a where a.project_id = p.id and a.submitted_on >= ${since})
+        )`}
+    )
+      and (pr.track_fetched_at is null or pr.track_fetched_at < now() - make_interval(days => ${DETAIL_REFRESH_DAYS}))
     order by pr.track_fetched_at asc nulls first, pr.id
     ${opts.limit ? sql`limit ${opts.limit}` : sql``}
   `);

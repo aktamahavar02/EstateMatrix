@@ -4,6 +4,7 @@ import { Badge } from "@niveshghar/ui/components/badge";
 import { Button } from "@niveshghar/ui/components/button";
 import {
   Card,
+  CardAction,
   CardContent,
   CardDescription,
   CardHeader,
@@ -16,7 +17,7 @@ import { cn } from "@niveshghar/ui/lib/utils";
 import { CheckIcon, DownloadIcon, FileTextIcon, LogInIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import type { AreaUnit } from "@niveshghar/api/preferences";
@@ -328,6 +329,140 @@ function LandRecords({ r }: { r: NonNullable<ProjectDetail["landRecords"]> }) {
               </Row>
             ))}
         </dl>
+      </CardContent>
+    </Card>
+  );
+}
+
+/* ---------------------------------------------------------------- Plans & papers */
+
+/** The filed PDFs worth reading in the page, in GujRERA's labels, with what each tells a buyer. */
+const PAPERS = [
+  { label: "Brochure", name: "Brochure", about: "The developer's marketing brochure" },
+  {
+    label: "Approved building / plotting plan",
+    name: "Approved plans",
+    about: "The sanctioned floor plans: what was approved, which can differ from the brochure",
+  },
+  { label: "Project specification", name: "Specification", about: "Flooring, fittings and services the developer filed" },
+  {
+    label: "Sale agreement format",
+    name: "Sale agreement",
+    about: "The draft agreement buyers sign: delay, penalty and cancellation terms",
+  },
+] as const;
+
+/**
+ * Bytes received per file, outside React: a download keeps running in the query cache when the tab unmounts, and
+ * the remounted tab must still see its count. GujRERA streams files chunked with no Content-Length, so the total
+ * is unknown and only the count can be shown.
+ */
+const pdfBytes = new Map<string, number>();
+const pdfListeners = new Set<() => void>();
+const subscribePdfBytes = (fn: () => void) => {
+  pdfListeners.add(fn);
+  return () => void pdfListeners.delete(fn);
+};
+
+// A PDF query holds an object URL; give it back when the cache drops the query.
+queryClient.getQueryCache().subscribe((e) => {
+  if (e.type === "removed" && e.query.queryKey[0] === "gujrera-pdf" && typeof e.query.state.data === "string") {
+    URL.revokeObjectURL(e.query.state.data);
+  }
+});
+
+/**
+ * Filed PDFs shown in the page. GujRERA's file URL cannot be framed (X-Frame-Options: SAMEORIGIN) and is sent as a
+ * download, but it allows cross-origin fetches, so the browser fetches the file and frames a local copy. Each file
+ * downloads only when picked.
+ */
+export function PapersTab({ d }: { d: ProjectDetail | null | undefined }) {
+  const papers = PAPERS.flatMap((x) => {
+    const uid = d?.docs.find((doc) => doc.label === x.label)?.uid;
+    return uid ? [{ ...x, uid }] : [];
+  });
+  const [picked, setPicked] = useState<string | null>(null);
+  const paper = papers.find((x) => x.label === picked) ?? papers[0];
+  const uid = paper?.uid;
+  const loaded = useSyncExternalStore(subscribePdfBytes, () => (uid ? (pdfBytes.get(uid) ?? 0) : 0), () => 0);
+  const pdf = useQuery({
+    queryKey: ["gujrera-pdf", uid],
+    enabled: !!uid,
+    staleTime: Infinity,
+    queryFn: async () => {
+      const res = await fetch(photoUrl(uid!));
+      if (!res.ok || !res.body) throw new Error(`GujRERA answered ${res.status}`);
+      const chunks: Uint8Array<ArrayBuffer>[] = [];
+      let bytes = 0;
+      for (const reader = res.body.getReader(); ; ) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        bytes += value.byteLength;
+        pdfBytes.set(uid!, bytes);
+        for (const fn of pdfListeners) fn();
+      }
+      // The response says application/pdf but as an attachment; a typed Blob lets the frame preview it. The object
+      // URL lives as long as the query (revoked above), so a cached file shows at once, with no loader flash.
+      return URL.createObjectURL(new Blob(chunks, { type: "application/pdf" }));
+    },
+  });
+  const url = pdf.data;
+
+  if (d === undefined) return <CardSkeleton className="lg:col-span-2" rows={6} />;
+  if (d === null) return <Unavailable />;
+  if (!paper) {
+    return (
+      <Card className="lg:col-span-2">
+        <CardContent>
+          <p className="text-sm text-muted-foreground">
+            No brochure, plans, specification or sale agreement is filed for this project.
+          </p>
+        </CardContent>
+      </Card>
+    );
+  }
+  return (
+    <Card className="lg:col-span-2">
+      <CardHeader>
+        <CardTitle>{paper.name}</CardTitle>
+        <CardDescription>{paper.about}, as filed on GujRERA</CardDescription>
+        <CardAction>
+          <FileLink uid={paper.uid}>Download</FileLink>
+        </CardAction>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Document">
+          {papers.map((x) => (
+            <Button
+              key={x.label}
+              size="sm"
+              variant={x.label === paper.label ? "secondary" : "outline"}
+              aria-pressed={x.label === paper.label}
+              className="max-md:h-10"
+              onClick={() => setPicked(x.label)}
+            >
+              {x.name}
+            </Button>
+          ))}
+        </div>
+        {pdf.isError ? (
+          <p className="text-sm text-muted-foreground">
+            GujRERA did not send this file. Use Download, or try again later.
+          </p>
+        ) : !url ? (
+          <div className="relative">
+            <Skeleton className="h-[70vh] w-full" />
+            <p
+              role="status"
+              className="absolute inset-0 flex items-center justify-center text-sm text-muted-foreground tabular-nums"
+            >
+              {loaded ? `Loading from GujRERA… ${(loaded / 1048576).toFixed(1)} MB` : "Connecting to GujRERA…"}
+            </p>
+          </div>
+        ) : (
+          <iframe src={url} title={paper.name} className="h-[75vh] w-full rounded-md border" />
+        )}
       </CardContent>
     </Card>
   );

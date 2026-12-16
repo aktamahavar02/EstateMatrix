@@ -10,6 +10,7 @@
  */
 import { config } from "dotenv";
 import { resolve } from "node:path";
+import { COMPACT_TABLES, compactTables } from "./db-compact.ts";
 
 config({ path: resolve(import.meta.dirname, "../apps/server/.env") });
 
@@ -32,7 +33,7 @@ async function main() {
   // Imported after dotenv so @niveshghar/env sees DATABASE_URL.
   const { fetchProjects } = await import("../packages/api/src/rera/list.ts");
   const { upsertProjects, latestProjectFetch } = await import("../packages/api/src/rera/store.ts");
-  const { closeDb } = await import("../packages/db/src/index.ts");
+  const { closeDb, db } = await import("../packages/db/src/index.ts");
 
   try {
     if (!force && !custom.length) {
@@ -48,6 +49,7 @@ async function main() {
       `upserted ${projects.length} projects: ${inserted} new to the database, ${updated} updated ` +
         `(${unlocated} without map location, ${flagged} with bad coordinates)`,
     );
+    await compactTables(db.$client, COMPACT_TABLES.list);
     // A failed search or map call leaves the list short. Exit 75 so scripts/sync-gujrera.ts runs it again.
     if (totalFailures() > 0) {
       console.error(`${totalFailures()} GujRERA requests failed: the list may be incomplete, rerun with --force`);

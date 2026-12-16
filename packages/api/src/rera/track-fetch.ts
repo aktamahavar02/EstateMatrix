@@ -277,5 +277,6 @@ export function parseTrackRecord(raw: J): TrackData | null {
 
 /** Fetch and parse one promoter's track record. Null when GujRERA failed or sent something that is not a list. */
 export async function fetchTrackRecord(promoterId: number): Promise<TrackData | null> {
-  return parseTrackRecord(await gget<J>(trackPath(promoterId)));
+  // GujRERA answers a promoter with no track record with an empty 204: that is an empty list, not a failure.
+  return parseTrackRecord(await gget<J>(trackPath(promoterId), 3, []));
 }

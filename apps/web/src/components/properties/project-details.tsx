@@ -73,6 +73,7 @@ import {
 import { fmtDate, type ProjectDetail } from "./detail";
 import {
   BankCard,
+  PapersTab,
   CardSkeleton,
   DocumentsTab,
   LoginPrompt,
@@ -628,7 +629,7 @@ function RegNumber({ regNo }: { regNo: string }) {
   );
 }
 
-const TABS = ["summary", "progress", "cost", "promoters", "track", "documents"];
+const TABS = ["summary", "progress", "cost", "promoters", "track", "brochure", "documents"];
 
 function Loaded({ basic, initialTab }: { basic: ProjectBasic; initialTab: string | null }) {
   const back = useBack("/search");
@@ -768,6 +769,10 @@ function Loaded({ basic, initialTab }: { basic: ProjectBasic; initialTab: string
             <span className="sm:hidden">Record</span>
             <span className="max-sm:hidden">Track record</span>
           </TabsTrigger>
+          <TabsTrigger value="brochure">
+            <span className="sm:hidden">Plans</span>
+            <span className="max-sm:hidden">Plans & papers</span>
+          </TabsTrigger>
           <TabsTrigger value="documents">Documents</TabsTrigger>
         </TabsList>
         <TabsContent value="summary" className={PANEL}>
@@ -815,6 +820,16 @@ function Loaded({ basic, initialTab }: { basic: ProjectBasic; initialTab: string
             />
           ) : (
             <TrackRecordTab promoterId={basic.promoterId} ready={auth === "signed-in"} />
+          )}
+        </TabsContent>
+        <TabsContent value="brochure" className={PANEL}>
+          {locked ? (
+            <LoginPrompt
+              className="lg:col-span-2"
+              description="The brochure, approved plans, specification and sale agreement are available after you log in."
+            />
+          ) : (
+            <PapersTab d={detail} />
           )}
         </TabsContent>
         <TabsContent value="documents" className={PANEL}>

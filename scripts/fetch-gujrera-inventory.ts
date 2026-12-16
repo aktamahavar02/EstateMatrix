@@ -11,6 +11,7 @@
  */
 import { config } from "dotenv";
 import { resolve } from "node:path";
+import { COMPACT_TABLES, compactTables } from "./db-compact.ts";
 
 config({ path: resolve(import.meta.dirname, "../apps/server/.env") });
 
@@ -24,7 +25,7 @@ async function main() {
   setResponseSink(archive);
   const { fetchInventory } = await import("../packages/api/src/rera/list.ts");
   const { upsertInventory, projectIdsNeedingInventory } = await import("../packages/api/src/rera/store.ts");
-  const { closeDb } = await import("../packages/db/src/index.ts");
+  const { closeDb, db } = await import("../packages/db/src/index.ts");
 
   try {
     const { ids, total } = await projectIdsNeedingInventory(force);
@@ -46,6 +47,7 @@ async function main() {
     }
     await Promise.all(Array.from({ length: CONCURRENCY }, worker));
     console.log(`saved inventory for ${saved} of ${ids.length} projects`);
+    if (saved) await compactTables(db.$client, COMPACT_TABLES.inventory);
     // Projects whose requests failed have no fresh snapshot, so a rerun picks up exactly those (and the empty ones).
     if (totalFailures() > 0) {
       console.error(`${totalFailures()} GujRERA requests failed: rerun to fill the gaps`);

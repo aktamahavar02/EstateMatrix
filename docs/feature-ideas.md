@@ -18,7 +18,7 @@ Features for people looking for a property, in build order.
 | 10 | Sales speed | "40 units booked in the last 6 months" | Filing history built up over time | Not started | | | | |
 | 11 | Nearby and commute | Turn the Nearby card back on, and add drive time to the buyer's office | Commute times need Google, at extra cost | In progress | | 2026-11-14 | | |
 | 12 | Notes and visit checklist | Private notes on saved projects, and questions to ask the builder on a site visit | None | Not started | | | | |
-| 13 | Metro and BRTS on the map | A "Metro & BRTS" toggle: Google's transit layer on the Google map, plus lines being built and BRTS from OpenStreetMap (`pnpm fetch:transit`) | None | In progress | | 2026-11-14 | | |
+| 13 | Metro and BRTS on the map | A "Metro & BRTS" toggle: Google's transit layer on the Google map, plus lines being built and BRTS from OpenStreetMap (a static snapshot in `apps/web/public/geo/transit.json`) | None | In progress | | 2026-11-14 | | |
 | 14 | Project names on the map | Names under pins from zoom 16, so buyers need not hover or click | None | In progress | | 2026-11-14 | | |
 | 15 | What's near a project | Around a selected project, mark the nearest school, hospital, temple or Jain derasar, metro or BRTS stop and mall, with distances | 11 | In progress | | 2026-11-14 | | |
 | 16 | Things to watch nearby | A map layer of industrial estates (GIDC), rubbish dumps (such as Pirana) and high-tension power lines | OpenStreetMap download | In progress | | 2026-11-14 | | |

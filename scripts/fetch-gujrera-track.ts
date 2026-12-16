@@ -3,23 +3,25 @@
  * its partners and directors are in, and GujRERA's summary of each) into promoter_track_link and project_track.
  * Run this from a network GujRERA accepts (e.g. your own machine), never from Vercel.
  *
- * Dry by default: fetches, parses and prints what it would save, and writes nothing to the database.
+ * Saves by default. --dry-run fetches, parses and prints what it would save, and writes nothing to the database.
  *
- *   pnpm fetch:gujrera:track --limit 10            # dry: 10 promoters due (never fetched or over 7 days old)
- *   pnpm fetch:gujrera:track --apply               # every promoter due, saved
- *   pnpm fetch:gujrera:track --apply --all         # every promoter with a project, whatever its age
- *   pnpm fetch:gujrera:track 14533 12984           # specific promoter ids (always refetched; dry needs no DB)
- *   pnpm fetch:gujrera:track --replay [--apply]    # re-read the saved responses in data/gujrera-raw/, no GujRERA call
+ *   pnpm fetch:gujrera:track                       # every promoter due, saved: one with a progress filing in the
+ *                                                  # last 2 years, never fetched or over 7 days old
+ *   pnpm fetch:gujrera:track --limit 10 --dry-run  # 10 promoters due, nothing saved
+ *   pnpm fetch:gujrera:track --all                 # also promoters with no filing in 2 years (still skips the last 7 days)
+ *   pnpm fetch:gujrera:track 14533 12984           # specific promoter ids (always refetched; with --dry-run needs no DB)
+ *   pnpm fetch:gujrera:track --replay [--dry-run]  # re-read the saved responses in data/gujrera-raw/, no GujRERA call
  *
  * Only promoters already in the database (created by fetch-gujrera-detail) can be saved. GujRERA sends PAN,
  * emails and addresses in every row: the parser drops them, and the raw archive keeps a redacted copy.
  * Exits 75 when GujRERA failed or the run stopped early, for scripts/sync-gujrera.ts to retry.
  *
- * Needs DATABASE_URL (read from apps/server/.env) for --apply and for choosing promoters.
+ * Needs DATABASE_URL (read from apps/server/.env) unless a --dry-run is given promoter ids.
  */
 import { config } from "dotenv";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
+import { COMPACT_TABLES, compactTables } from "./db-compact.ts";
 
 config({ path: resolve(import.meta.dirname, "../apps/server/.env") });
 
@@ -49,7 +51,7 @@ const dbHost = () => {
 
 async function main() {
   const args = process.argv.slice(2);
-  const apply = args.includes("--apply");
+  const apply = !args.includes("--dry-run");
   const all = args.includes("--all");
   const replay = args.includes("--replay");
   const li = args.indexOf("--limit");
@@ -100,7 +102,7 @@ async function main() {
             .filter((x): x is string => x != null)
             .map(Number)
         : [];
-      const known = new Set(await withDbRetry(() => store!.promotersNeedingTrack({ all: true })));
+      const known = new Set(await withDbRetry(() => store!.promotersWithProjects()));
       todo = saved.filter((id) => known.has(id)).slice(0, limit);
     } else todo = await withDbRetry(() => store!.promotersNeedingTrack({ all, limit }));
 
@@ -131,10 +133,15 @@ async function main() {
           const ms = Date.now() - t0;
           totalMs += ms;
           slowestMs = Math.max(slowestMs, ms);
+          const fetchedAt = () => (replay ? statSync(archivePath(trackPath(id), undefined)!).mtime : new Date());
           if (!data) console.log(`promoter ${id}: no usable response (${duration(ms)})`);
           else if (data.links.length === 0) {
             empty++;
-            console.log(`promoter ${id}: empty list, saved rows kept (${duration(ms)})`);
+            let line = `promoter ${id}: no track record, saved rows kept (${duration(ms)})`;
+            if (apply && !(await withDbRetry(() => store!.saveTrackRecord(id, data, fetchedAt())))) {
+              line += " · NOT SAVED (promoter not in the database)";
+            }
+            console.log(line);
           } else {
             ok++;
             maxRows = Math.max(maxRows, data.rows);
@@ -158,8 +165,7 @@ async function main() {
             line += ` · authority actions ${sum("authorityActions")} (open ${sum("openAuthorityActions")}) · penalty notices ${sum("penaltyNotices")}`;
             line += ` · own verdicts ${Object.entries(risk).map(([k, v]) => `${k} ${v}`).join(", ")} · ${duration(ms)}`;
             if (apply) {
-              const fetchedAt = replay ? statSync(archivePath(trackPath(id), undefined)!).mtime : new Date();
-              const wrote = await withDbRetry(() => store!.saveTrackRecord(id, data, fetchedAt));
+              const wrote = await withDbRetry(() => store!.saveTrackRecord(id, data, fetchedAt()));
               if (wrote) saved++;
               else line += " · NOT SAVED (promoter not in the database)";
             }
@@ -168,15 +174,17 @@ async function main() {
           }
         } catch (e) {
           // One bad record must not stop the batch.
-          console.warn(`promoter ${id} failed: ${(e as Error).message.split("\n")[0]}`);
+          // Drizzle wraps database errors in "Failed query: <sql>"; the reason is in `cause`.
+          const err = e as Error;
+          console.warn(`promoter ${id} failed: ${((err.cause as Error | undefined) ?? err).message.split("\n")[0]}`);
         }
         if (++done % BATCH === 0) {
           const now = Date.now();
           const left = ((now - startedAt) / done) * (todo.length - done);
           console.log(`${done}/${todo.length} done, ${ok} parsed, ${saved} saved · batch took ${duration(now - batchStartedAt)} · about ${duration(left)} left`);
           batchStartedAt = now;
-          // An empty list is a valid answer, not a failure: counting it keeps truly empty promoters (never stamped,
-          // so always first in line) from stopping every run at the first batch.
+          // An empty list is a valid answer, not a failure: counting it keeps a batch of promoters with no track
+          // record from stopping the run.
           if (!replay && ok + empty - batchAnsweredFrom < BATCH * MIN_SAVED_SHARE) {
             struggling = true;
             console.error(`Only ${ok + empty - batchAnsweredFrom} of the last ${BATCH} answered: stopping. Rerun later.`);
@@ -198,6 +206,7 @@ async function main() {
       console.log("notes (promoters):");
       for (const [n, c] of [...notes].sort((a, b) => b[1] - a[1])) console.log(`  ${c} × ${n}`);
     }
+    if (apply && db && (saved || empty)) await compactTables(db.db.$client, COMPACT_TABLES.track);
     // Exit 75 ("try again later") when the run stopped early or calls failed: unsaved promoters stay due.
     const stoppedEarly = gujrera.gujreraBlocked() || struggling || done < todo.length;
     if (stoppedEarly || (ok + empty < done && gujrera.totalFailures() > 0)) process.exitCode = 75;

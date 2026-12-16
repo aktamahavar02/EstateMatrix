@@ -12,6 +12,7 @@
  */
 import { config } from "dotenv";
 import { resolve } from "node:path";
+import { COMPACT_TABLES, compactTables } from "./db-compact.ts";
 
 config({ path: resolve(import.meta.dirname, "../apps/server/.env") });
 
@@ -107,6 +108,7 @@ async function main() {
     }
     await Promise.all(Array.from({ length: CONCURRENCY }, worker));
     if (gujreraBlocked()) console.error("GujRERA is unreachable from this network: stopped early.");
+    if (saved) await compactTables(db.$client, COMPACT_TABLES.detail);
     console.log(`saved ${saved} of ${done} attempted in ${duration(Date.now() - startedAt)}, ${totalApiCalls()} API calls, retry waits ${duration(totalRetryWaitMs())}`);
     // Exit 75 ("try again later") when the run stopped early, or when projects went unsaved because requests
     // failed. Unsaved projects stay due, so a rerun picks them up. scripts/sync-gujrera.ts relies on this.

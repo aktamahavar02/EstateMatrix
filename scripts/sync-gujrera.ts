@@ -5,7 +5,8 @@
  *   2. fetch-gujrera-inventory  booked/unbooked snapshots; detail (3) chooses its projects from these
  *   3. fetch-gujrera-detail     full project pages for the projects that matter, refreshed weekly
  *   4. fetch-gujrera-track      promoters' track records (needs the promoters detail creates), refreshed weekly
- *   5. compact-db               give back the space detail and track saves leave behind
+ *
+ * Each step compacts the tables it wrote when it finishes (scripts/db-compact.ts).
  *
  *   pnpm sync:gujrera                     # retry each step up to 12 times (several hours of waiting at most)
  *   pnpm sync:gujrera --max-attempts 0    # retry without limit
@@ -92,9 +93,7 @@ async function main() {
     { name: "project list", script: "fetch-gujrera.ts", args: (n) => (force || n > 1 ? ["--force"] : []) },
     { name: "inventory", script: "fetch-gujrera-inventory.ts", args: () => [] },
     { name: "detail", script: "fetch-gujrera-detail.ts", args: () => [] },
-    // Dry by default, unlike the other steps.
-    { name: "track record", script: "fetch-gujrera-track.ts", args: () => ["--apply"] },
-    { name: "compact", script: "compact-db.ts", args: () => [] },
+    { name: "track record", script: "fetch-gujrera-track.ts", args: () => [] },
   ];
 
   const startedAt = Date.now();

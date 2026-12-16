@@ -84,7 +84,8 @@ function timeoutSignal(ms: number): AbortSignal {
   return controller.signal;
 }
 
-async function call<T>(path: string, init: RequestInit, attempts: number): Promise<T | null> {
+/** `noContent` answers an empty 204: GujRERA sends one where it has nothing, e.g. a promoter with no track record. */
+async function call<T>(path: string, init: RequestInit, attempts: number, noContent: T | null = null): Promise<T | null> {
   if (source) return (source(path, init.body ? JSON.parse(String(init.body)) : undefined) as T | null) ?? null;
   if (gujreraBlocked()) {
     failures++;
@@ -97,9 +98,10 @@ async function call<T>(path: string, init: RequestInit, attempts: number): Promi
       try {
         apiCalls++;
         const res = await fetch(BASE + path, { ...init, headers: headersFor(init.method ?? "GET"), signal: timeoutSignal(20_000) });
-        if (res.status >= 500 || res.status === 404) return null; // "No value present": project has no such data
+        // "No value present" (404) or an empty 204: GujRERA has no such data.
+        if (res.status >= 500 || res.status === 404 || (res.status === 204 && noContent === null)) return null;
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        json = (await res.json()) as T;
+        json = res.status === 204 ? (noContent as T) : ((await res.json()) as T);
       } finally {
         release();
       }
@@ -133,6 +135,7 @@ async function call<T>(path: string, init: RequestInit, attempts: number): Promi
   return null;
 }
 
-export const gget = <T = any>(path: string, attempts = 3) => call<T>(path, { method: "GET" }, attempts);
+export const gget = <T = any>(path: string, attempts = 3, noContent: T | null = null) =>
+  call<T>(path, { method: "GET" }, attempts, noContent);
 export const gpost = <T = any>(path: string, body: unknown, attempts = 3) =>
   call<T>(path, { method: "POST", body: JSON.stringify(body) }, attempts);

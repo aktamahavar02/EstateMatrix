@@ -125,7 +125,6 @@ export const promoterTrackLink = pgTable(
   (t) => [
     // associateType is in the key: one person can be both partner and signatory on the same project.
     unique("promoter_track_link_uq").on(t.promoterId, t.projectId, t.associateType, t.personName).nullsNotDistinct(),
-    index("promoter_track_link_project_idx").on(t.projectId),
   ],
 );
 
@@ -495,7 +494,8 @@ export const projectProfessional = pgTable(
 export const projectUnit = pgTable(
   "project_unit",
   {
-    id: serial("id").primaryKey(),
+    /** Insertion order, which is GujRERA's order. Not the key: indexing it cost 60 MB for nothing. */
+    id: serial("id").notNull(),
     projectId: integer("project_id")
       .notNull()
       .references(() => project.id, { onDelete: "cascade" }),
@@ -507,7 +507,7 @@ export const projectUnit = pgTable(
     booked: boolean("booked").notNull(),
     agreementDate: date("agreement_date"),
   },
-  (t) => [uniqueIndex("project_unit_uq").on(t.projectId, t.block, t.flat)],
+  (t) => [primaryKey({ name: "project_unit_pkey", columns: [t.projectId, t.block, t.flat] })],
 );
 
 /** GujRERA file ids for project photos: cover image first (sort 0), then per-block site photos. */

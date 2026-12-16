@@ -15,6 +15,7 @@
 import { config } from "dotenv";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
+import { COMPACT_TABLES, compactTables } from "./db-compact.ts";
 
 config({ path: resolve(import.meta.dirname, "../apps/server/.env") });
 
@@ -302,7 +303,7 @@ async function main() {
   if (osmPlaces.length < MIN_PLACES) throw new Error(`Only ${osmPlaces.length} places: refusing to replace the table.`);
 
   const { projectAddresses, projectPoints, replacePlaces } = await import("../packages/api/src/rera/places.ts");
-  const { closeDb } = await import("../packages/db/src/index.ts");
+  const { closeDb, db } = await import("../packages/db/src/index.ts");
 
   try {
     const extra = localitiesFromProjects(await projectAddresses(), osmPlaces);
@@ -333,6 +334,7 @@ async function main() {
     }
     await replacePlaces(rows);
     console.log(`saved ${rows.length} places`);
+    await compactTables(db.$client, COMPACT_TABLES.places);
   } finally {
     await closeDb();
   }

@@ -11,6 +11,7 @@
  */
 import { config } from "dotenv";
 import { resolve } from "node:path";
+import { COMPACT_TABLES, compactTables } from "./db-compact.ts";
 
 config({ path: resolve(import.meta.dirname, "../apps/server/.env") });
 
@@ -25,7 +26,7 @@ async function main() {
 
   const { fetchNearby } = await import("../packages/api/src/rera/nearby.ts");
   const { projectsNeedingNearby, saveNearby } = await import("../packages/api/src/rera/store.ts");
-  const { closeDb } = await import("../packages/db/src/index.ts");
+  const { closeDb, db } = await import("../packages/db/src/index.ts");
 
   try {
     const todo = await projectsNeedingNearby({ all, limit });
@@ -46,6 +47,7 @@ async function main() {
       await sleep(PAUSE_MS);
     }
     console.log(`saved ${saved} of ${todo.length}`);
+    if (saved) await compactTables(db.$client, COMPACT_TABLES.nearby);
   } finally {
     await closeDb();
   }

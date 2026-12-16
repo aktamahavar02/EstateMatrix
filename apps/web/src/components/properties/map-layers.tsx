@@ -18,7 +18,7 @@ import type { Bounds, MapArea, MapLine, MapMarker } from "@/components/map/types
 import { PRICE_GRADIENT, PRICE_MODES, type PriceMode, usePriceLayer } from "./price-layer";
 import { useAreaUnit } from "./use-area-unit";
 
-/** Written by `pnpm fetch:transit` from OpenStreetMap. */
+/** Gujarat metro and BRTS from OpenStreetMap (ODbL), a static snapshot: keep the attribution. */
 type TransitFile = {
   lines: {
     id: string;

@@ -17,6 +17,7 @@
 import { config } from "dotenv";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
+import { COMPACT_TABLES, compactTables } from "./db-compact.ts";
 
 config({ path: resolve(import.meta.dirname, "../apps/server/.env") });
 
@@ -136,6 +137,7 @@ async function main() {
       }
     }
     await Promise.all(Array.from({ length: CONCURRENCY }, worker));
+    if (written) await compactTables(db.$client, COMPACT_TABLES.detail);
     console.log(`saved ${written} of ${todo.length}; skipped ${newer} with a newer copy, ${empty} with unusable responses`);
   } finally {
     await closeDb();
