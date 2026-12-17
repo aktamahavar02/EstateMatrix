@@ -5,6 +5,7 @@
  *   2. fetch-gujrera-inventory  booked/unbooked snapshots; detail (3) chooses its projects from these
  *   3. fetch-gujrera-detail     full project pages for the projects that matter, refreshed weekly
  *   4. fetch-gujrera-track      promoters' track records (needs the promoters detail creates), refreshed weekly
+ *   5. fetch-brochure-images    a building image from each new or replaced brochure (skipped without R2 keys)
  *
  * Each step compacts the tables it wrote when it finishes (scripts/db-compact.ts).
  *
@@ -94,6 +95,7 @@ async function main() {
     { name: "inventory", script: "fetch-gujrera-inventory.ts", args: () => [] },
     { name: "detail", script: "fetch-gujrera-detail.ts", args: () => [] },
     { name: "track record", script: "fetch-gujrera-track.ts", args: () => [] },
+    { name: "brochure image", script: "fetch-brochure-images.ts", args: () => [] },
   ];
 
   const startedAt = Date.now();

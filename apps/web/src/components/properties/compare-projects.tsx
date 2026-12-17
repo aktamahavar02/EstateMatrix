@@ -43,13 +43,13 @@ import type { ProjectBasic, Property } from "./types";
 import { useAreaUnit } from "./use-area-unit";
 
 /** Same as opening the project: fetches its details from GujRERA if our copy is missing or old. */
-/** A cover from GujRERA, or a plain panel when there is none or it fails to load. */
-function Cover({ uid }: { uid: string | null | undefined }) {
+/** The brochure image, else GujRERA's cover, or a plain panel when there is none or it fails to load. */
+function Cover({ src }: { src: string | null | undefined }) {
   const [failed, setFailed] = useState(false);
-  if (!uid || failed) return <div className="aspect-video w-full border bg-muted" />;
+  if (!src || failed) return <div className="aspect-video w-full border bg-muted" />;
   return (
     <div className="aspect-video w-full border bg-muted">
-      <Photo key={uid} src={photoUrl(uid)} alt="" className="size-full object-cover" onError={() => setFailed(true)} />
+      <Photo key={src} src={src} alt="" className="size-full object-cover" onError={() => setFailed(true)} />
     </div>
   );
 }
@@ -236,7 +236,10 @@ export default function CompareProjects({ ids }: { ids: number[] }) {
                         className="min-w-52 snap-start p-3 text-left font-normal max-md:min-w-40 max-md:p-2"
                       >
                         <div className="flex flex-col gap-2">
-                          <Cover key={b?.coverUid} uid={b?.coverUid} />
+                          <Cover
+                            key={b?.brochureImageUrl ?? b?.coverUid}
+                            src={b?.brochureImageUrl ?? (b?.coverUid ? photoUrl(b.coverUid) : null)}
+                          />
                           <div className="flex items-start justify-between gap-2">
                             {b ? (
                               <Link href={`/projects/${id}`} className="min-w-0 text-sm font-medium underline-offset-4 hover:underline">

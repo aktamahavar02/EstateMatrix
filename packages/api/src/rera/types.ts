@@ -189,6 +189,8 @@ export type ProjectBasic = {
   period: string | null;
   description: string | null;
   coverUid: string | null;
+  /** A building photo or render from the brochure, on our storage; preferred over GujRERA's site photos. */
+  brochureImageUrl: string | null;
   /** Latest unit counts with the per-block breakdown. */
   inventory: Inventory | null;
   /** The promoter's RERA completion deadline (ISO). Known for most projects, from the bulk list if not from detail. */

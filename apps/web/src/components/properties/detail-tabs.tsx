@@ -12,6 +12,14 @@ import {
 } from "@niveshghar/ui/components/card";
 import { Progress } from "@niveshghar/ui/components/progress";
 import { Separator } from "@niveshghar/ui/components/separator";
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@niveshghar/ui/components/select";
 import { Skeleton } from "@niveshghar/ui/components/skeleton";
 import { cn } from "@niveshghar/ui/lib/utils";
 import { CheckIcon, DownloadIcon, FileTextIcon, LogInIcon } from "lucide-react";
@@ -30,6 +38,7 @@ import { queryClient, trpc, trpcClient } from "@/utils/trpc";
 
 import { filingSummary, fmtDate, toDate, type ProjectDetail, type Quarter } from "./detail";
 import { photoUrl } from "./photos";
+import { PdfPages } from "./pdf-pages";
 import type { Property } from "./types";
 
 export type DetailState = {
@@ -338,7 +347,6 @@ function LandRecords({ r }: { r: NonNullable<ProjectDetail["landRecords"]> }) {
 
 /** The filed PDFs worth reading in the page, in GujRERA's labels, with what each tells a buyer. */
 const PAPERS = [
-  { label: "Brochure", name: "Brochure", about: "The developer's marketing brochure" },
   {
     label: "Approved building / plotting plan",
     name: "Approved plans",
@@ -350,7 +358,17 @@ const PAPERS = [
     name: "Sale agreement",
     about: "The draft agreement buyers sign: delay, penalty and cancellation terms",
   },
+  { label: "Approved layout plan", name: "Layout plan", about: "The site layout: blocks, roads, open space and amenity plots" },
+  { label: "Title report", name: "Title report", about: "Who owns the land, and how the title passed to the developer" },
+  {
+    label: "Title clearance certificate",
+    name: "Title clearance",
+    about: "A lawyer's certificate that the land's title is clear",
+  },
 ] as const;
+
+/** The Plans & papers button for building use permissions, one PDF per block. */
+const BU = "Building use permission";
 
 /**
  * Bytes received per file, outside React: a download keeps running in the query cache when the tab unmounts, and
@@ -372,25 +390,17 @@ queryClient.getQueryCache().subscribe((e) => {
 });
 
 /**
- * Filed PDFs shown in the page. GujRERA's file URL cannot be framed (X-Frame-Options: SAMEORIGIN) and is sent as a
- * download, but it allows cross-origin fetches, so the browser fetches the file and frames a local copy. Each file
- * downloads only when picked.
+ * A filed PDF shown in the page. GujRERA's file URL cannot be framed (X-Frame-Options: SAMEORIGIN) and is sent as a
+ * download, but it allows cross-origin fetches, so the browser fetches the file and frames a local copy. The file
+ * downloads when this mounts, once per page visit.
  */
-export function PapersTab({ d }: { d: ProjectDetail | null | undefined }) {
-  const papers = PAPERS.flatMap((x) => {
-    const uid = d?.docs.find((doc) => doc.label === x.label)?.uid;
-    return uid ? [{ ...x, uid }] : [];
-  });
-  const [picked, setPicked] = useState<string | null>(null);
-  const paper = papers.find((x) => x.label === picked) ?? papers[0];
-  const uid = paper?.uid;
-  const loaded = useSyncExternalStore(subscribePdfBytes, () => (uid ? (pdfBytes.get(uid) ?? 0) : 0), () => 0);
+function PdfView({ uid, title, className }: { uid: string; title: string; className: string }) {
+  const loaded = useSyncExternalStore(subscribePdfBytes, () => pdfBytes.get(uid) ?? 0, () => 0);
   const pdf = useQuery({
     queryKey: ["gujrera-pdf", uid],
-    enabled: !!uid,
     staleTime: Infinity,
     queryFn: async () => {
-      const res = await fetch(photoUrl(uid!));
+      const res = await fetch(photoUrl(uid));
       if (!res.ok || !res.body) throw new Error(`GujRERA answered ${res.status}`);
       const chunks: Uint8Array<ArrayBuffer>[] = [];
       let bytes = 0;
@@ -399,7 +409,7 @@ export function PapersTab({ d }: { d: ProjectDetail | null | undefined }) {
         if (done) break;
         chunks.push(value);
         bytes += value.byteLength;
-        pdfBytes.set(uid!, bytes);
+        pdfBytes.set(uid, bytes);
         for (const fn of pdfListeners) fn();
       }
       // The response says application/pdf but as an attachment; a typed Blob lets the frame preview it. The object
@@ -407,7 +417,83 @@ export function PapersTab({ d }: { d: ProjectDetail | null | undefined }) {
       return URL.createObjectURL(new Blob(chunks, { type: "application/pdf" }));
     },
   });
-  const url = pdf.data;
+
+  if (pdf.isError) {
+    return (
+      <p className="text-sm text-muted-foreground">GujRERA did not send this file. Use Download, or try again later.</p>
+    );
+  }
+  if (!pdf.data) {
+    return (
+      <div className="relative">
+        <Skeleton className={className} />
+        <p
+          role="status"
+          className="absolute inset-0 flex items-center justify-center text-sm text-muted-foreground tabular-nums"
+        >
+          {loaded ? `Loading from GujRERA… ${(loaded / 1048576).toFixed(1)} MB` : "Connecting to GujRERA…"}
+        </p>
+      </div>
+    );
+  }
+  return <PdfPages url={pdf.data} title={title} className={className} />;
+}
+
+/** The Brochure tab. */
+export function BrochureCard({ d, locked }: { d: ProjectDetail | null | undefined; locked: boolean }) {
+  if (locked) {
+    return <LoginPrompt className="lg:col-span-2" description="The developer's brochure is available after you log in." />;
+  }
+  if (d === undefined) return <CardSkeleton className="lg:col-span-2" rows={6} />;
+  const uid = d?.docs.find((x) => x.label === "Brochure")?.uid;
+  return (
+    <Card className="lg:col-span-2">
+      <CardHeader>
+        <CardTitle>Brochure</CardTitle>
+        <CardDescription>The developer's marketing brochure, as filed on GujRERA</CardDescription>
+        {uid && (
+          <CardAction>
+            <FileLink uid={uid}>Download</FileLink>
+          </CardAction>
+        )}
+      </CardHeader>
+      <CardContent>
+        {uid ? (
+          <PdfView uid={uid} title="Brochure" className="h-[75vh] w-full" />
+        ) : (
+          <p className="text-sm text-muted-foreground">No brochure is filed for this project.</p>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+/** Plans & papers: the filed PDFs other than the brochure, one at a time. */
+export function PapersTab({ d }: { d: ProjectDetail | null | undefined }) {
+  // Building use permissions: one per block, issued as blocks finish. Newest first; picked by block below.
+  const permits = (d?.permissions ?? [])
+    .flatMap((x) => (x.pdf ? [{ ...x, pdf: x.pdf }] : []))
+    .sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""));
+  const [block, setBlock] = useState(0);
+  const permit = permits[Math.min(block, permits.length - 1)];
+  const papers = [
+    ...PAPERS.flatMap((x) => {
+      const uid = d?.docs.find((doc) => doc.label === x.label)?.uid;
+      return uid ? [{ label: x.label as string, name: x.name as string, about: x.about as string, uid }] : [];
+    }),
+    ...(permit
+      ? [
+          {
+            label: BU,
+            name: "BU permission",
+            about: `Permission to occupy ${permit.block || "the block"}${permit.date ? `, issued ${fmtDate(permit.date)}` : ""}`,
+            uid: permit.pdf,
+          },
+        ]
+      : []),
+  ];
+  const [picked, setPicked] = useState<string | null>(null);
+  const paper = papers.find((x) => x.label === picked) ?? papers[0];
 
   if (d === undefined) return <CardSkeleton className="lg:col-span-2" rows={6} />;
   if (d === null) return <Unavailable />;
@@ -415,9 +501,7 @@ export function PapersTab({ d }: { d: ProjectDetail | null | undefined }) {
     return (
       <Card className="lg:col-span-2">
         <CardContent>
-          <p className="text-sm text-muted-foreground">
-            No brochure, plans, specification or sale agreement is filed for this project.
-          </p>
+          <p className="text-sm text-muted-foreground">None of these documents is filed for this project.</p>
         </CardContent>
       </Card>
     );
@@ -446,23 +530,28 @@ export function PapersTab({ d }: { d: ProjectDetail | null | undefined }) {
             </Button>
           ))}
         </div>
-        {pdf.isError ? (
-          <p className="text-sm text-muted-foreground">
-            GujRERA did not send this file. Use Download, or try again later.
-          </p>
-        ) : !url ? (
-          <div className="relative">
-            <Skeleton className="h-[70vh] w-full" />
-            <p
-              role="status"
-              className="absolute inset-0 flex items-center justify-center text-sm text-muted-foreground tabular-nums"
-            >
-              {loaded ? `Loading from GujRERA… ${(loaded / 1048576).toFixed(1)} MB` : "Connecting to GujRERA…"}
-            </p>
-          </div>
-        ) : (
-          <iframe src={url} title={paper.name} className="h-[75vh] w-full rounded-md border" />
+        {paper.label === BU && permits.length > 1 && (
+          <Select
+            value={String(permits.indexOf(permit))}
+            onValueChange={(v) => setBlock(Number(v))}
+            items={permits.map((x, i) => ({ value: String(i), label: x.block || `Permission ${i + 1}` }))}
+          >
+            <SelectTrigger className="w-full sm:w-72" aria-label="Block">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectGroup>
+                {permits.map((x, i) => (
+                  <SelectItem key={`${x.pdf}-${i}`} value={String(i)}>
+                    {x.block || `Permission ${i + 1}`}
+                    {x.date ? ` · ${fmtDate(x.date)}` : ""}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
         )}
+        <PdfView key={paper.uid} uid={paper.uid} title={paper.name} className="h-[75vh] w-full" />
       </CardContent>
     </Card>
   );

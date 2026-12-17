@@ -58,11 +58,13 @@ function Overview({ b }: { b: ProjectBasic }) {
   // GujRERA's file server sometimes has no file for a listed id, or never answers. Keep the photo collapsed until it
   // has loaded, so a missing or slow photo never leaves an empty box.
   const [photo, setPhoto] = useState<"loading" | "loaded" | "failed">("loading");
+  // The brochure's building image when we have one; GujRERA's cover is usually a site photo.
+  const cover = b.brochureImageUrl ?? (b.coverUid ? gujreraFileUrl(b.coverUid) : null);
   return (
     <View className="gap-4">
-      {b.coverUid && photo !== "failed" && (
+      {cover && photo !== "failed" && (
         <Image
-          source={{ uri: gujreraFileUrl(b.coverUid) }}
+          source={{ uri: cover }}
           className={photo === "loaded" ? "h-52 w-full bg-muted" : "h-px w-full opacity-0"}
           resizeMode="cover"
           onLoad={() => setPhoto("loaded")}

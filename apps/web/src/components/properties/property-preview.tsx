@@ -54,6 +54,8 @@ export default function PropertyPreview({ id, onClose, takeFocus = false }: { id
   });
   const p = q.data?.project;
   const inv = q.data?.inventory ?? undefined;
+  // The brochure's building image when we have one; GujRERA's cover is usually a site photo.
+  const cover = q.data?.brochureImageUrl ?? (q.data?.coverUid ? photoUrl(q.data.coverUid) : null);
   const sold = soldPercent(inv);
   const unit = useAreaUnit();
   const perArea = p ? pricePerArea(p, unit) : null;
@@ -127,11 +129,11 @@ export default function PropertyPreview({ id, onClose, takeFocus = false }: { id
             <CardDescription>{p.promoter ?? "Promoter not listed"}</CardDescription>
             {close}
           </CardHeader>
-          {q.data?.coverUid && !photoBroken && (
+          {cover && !photoBroken && (
             <div className="aspect-video w-full bg-muted max-md:aspect-[21/9]">
               <Photo
-                key={q.data.coverUid}
-                src={photoUrl(q.data.coverUid)}
+                key={cover}
+                src={cover}
                 alt={p.name}
                 className="size-full object-cover"
                 onError={() => setPhotoBroken(true)}

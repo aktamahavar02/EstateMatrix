@@ -28,6 +28,7 @@
     "replay:gujrera:detail": "tsx scripts/replay-gujrera-detail.ts",
     "fetch:nearby": "tsx scripts/fetch-nearby.ts",
     "fetch:places": "tsx scripts/fetch-places.ts",
+    "fetch:brochure-images": "tsx scripts/fetch-brochure-images.ts",
     "env:preview": "tsx scripts/sync-vercel-env.ts preview",
     "env:production": "tsx scripts/sync-vercel-env.ts production",
     "deploy": "vercel deploy",
@@ -40,8 +41,11 @@
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@napi-rs/canvas": "catalog:",
     "@niveshghar/config": "workspace:*",
     "@types/node": "catalog:",
+    "aws4fetch": "catalog:",
+    "pdfjs-dist": "catalog:",
     "tsx": "catalog:",
     "turbo": "^2.10.12",
     "typescript": "^6.0.3",

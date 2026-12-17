@@ -232,6 +232,13 @@ export const project = pgTable(
       sql`coalesce(extract(year from extended_end_date), extract(year from end_date), substring(registration_period from '([0-9]{4})[[:space:]]*$')::int)::int`,
     ),
     coverImageUid: varchar("cover_image_uid"),
+    /**
+     * A building photo or render taken from the brochure (scripts/fetch-brochure-images.ts), on our own storage.
+     * GujRERA's own photos are construction-site shots. Null when the brochure has none worth showing.
+     */
+    brochureImageUrl: varchar("brochure_image_url"),
+    /** The brochure file the image was looked for in: a new brochure is looked at again. */
+    brochureImageFrom: varchar("brochure_image_from"),
     certificateUid: varchar("certificate_uid"),
     formOneId: integer("form_one_id"),
     formTwoId: integer("form_two_id"),

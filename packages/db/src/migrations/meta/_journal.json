@@ -134,6 +134,13 @@
       "when": 1797427064152,
       "tag": "0018_unit_natural_key",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797442842343,
+      "tag": "0019_brochure_image",
+      "breakpoints": true
     }
   ]
 }

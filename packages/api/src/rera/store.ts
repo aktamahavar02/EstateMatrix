@@ -855,6 +855,7 @@ export async function readBasic(
     period: p.registrationPeriod,
     description: p.description,
     coverUid: p.coverImageUid,
+    brochureImageUrl: p.brochureImageUrl,
     inventory: snap
       ? {
           total: snap.total,
@@ -1558,6 +1559,39 @@ export async function saveTrackRecord(
     }
     return true;
   });
+}
+
+/**
+ * Projects whose brochure was never looked at for a building image, or was replaced since: those with a recent
+ * progress filing first (active, most viewed), then the rest. `ids` looks at those projects again whatever their
+ * state. Used by scripts/fetch-brochure-images.ts.
+ */
+export async function projectsNeedingBrochureImage(opts: { ids?: number[]; limit?: number }) {
+  const res = await db.execute(sql`
+    select p.id, d.file_uid
+    from project p
+    join lateral (
+      select file_uid from project_document where project_id = p.id and kind = 'Brochure' order by id limit 1
+    ) d on true
+    where ${
+      opts.ids?.length
+        ? sql`p.id in (${sql.join(opts.ids.map((id) => sql`${id}`), sql`, `)})`
+        : sql`p.brochure_image_from is distinct from d.file_uid`
+    }
+    order by exists (
+      select 1 from quarter_filing q where q.project_id = p.id and q.submitted_on >= now() - interval '2 years'
+    ) desc, p.id
+    ${opts.limit ? sql`limit ${opts.limit}` : sql``}
+  `);
+  return (res.rows as { id: number; file_uid: string }[]).map((r) => ({ id: Number(r.id), brochureUid: r.file_uid }));
+}
+
+/** Record the brochure image (null: the brochure has none worth showing) and which brochure it came from. */
+export async function saveBrochureImage(projectId: number, brochureUid: string, url: string | null) {
+  await db
+    .update(t.project)
+    .set({ brochureImageUrl: url, brochureImageFrom: brochureUid })
+    .where(eq(t.project.id, projectId));
 }
 
 /** Promoters owning at least one project, whatever their activity or track-record age (for replaying saved responses). */

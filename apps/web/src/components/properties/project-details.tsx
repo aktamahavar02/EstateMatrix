@@ -73,6 +73,7 @@ import {
 import { fmtDate, type ProjectDetail } from "./detail";
 import {
   BankCard,
+  BrochureCard,
   PapersTab,
   CardSkeleton,
   DocumentsTab,
@@ -222,10 +223,14 @@ function UnitsCard({ inv }: { inv: Inventory | undefined }) {
 function Gallery({
   name,
   uids,
+  brochureSrc,
   onBroken,
 }: {
   name: string;
+  /** Image URLs. */
   uids: string[];
+  /** Which of them came from the brochure, for the caption. */
+  brochureSrc: string | null;
   onBroken: (uid: string) => void;
 }) {
   const [active, setActive] = useState<string | null>(null);
@@ -247,7 +252,7 @@ function Gallery({
         >
           <Photo
             key={main}
-            src={photoUrl(main)}
+            src={main}
             alt={name}
             className="size-full object-cover"
             onError={() => onBroken(main)}
@@ -268,7 +273,7 @@ function Gallery({
           <DialogHeader className="px-2 pt-1">
             <DialogTitle className="truncate">{name}</DialogTitle>
             <DialogDescription>
-              Photo {index + 1} of {uids.length} · from GujRERA
+              Photo {index + 1} of {uids.length} · {main === brochureSrc ? "from the brochure" : "from GujRERA"}
             </DialogDescription>
           </DialogHeader>
           <div
@@ -284,7 +289,7 @@ function Gallery({
           >
             <Photo
               key={main}
-              src={photoUrl(main)}
+              src={main}
               alt={`${name}, photo ${index + 1}`}
               className="size-full object-contain select-none"
               draggable={false}
@@ -330,7 +335,7 @@ function Gallery({
               )}
             >
               <Photo
-                src={photoUrl(u)}
+                src={u}
                 alt=""
                 loading="lazy"
                 className="size-full object-cover"
@@ -359,11 +364,13 @@ function Hero({
   loc: (Property & { lat: number; lng: number }) | null;
 }) {
   const [broken, setBroken] = useState<Set<string>>(new Set());
-  const all = detail?.photos?.length
+  const site = detail?.photos?.length
     ? detail.photos
     : basic.coverUid
       ? [basic.coverUid]
       : [];
+  // The brochure's building image leads: GujRERA's photos are construction-site shots.
+  const all = [...(basic.brochureImageUrl ? [basic.brochureImageUrl] : []), ...site.map(photoUrl)];
   const uids = all.filter((u) => !broken.has(u));
   const showPhotos = uids.length > 0 || photosPending;
   const address = `${basic.project.address ?? "Address not listed"}${basic.pinCode ? ` – ${basic.pinCode}` : ""}`;
@@ -374,6 +381,7 @@ function Hero({
         <Gallery
           name={basic.project.name}
           uids={uids}
+          brochureSrc={basic.brochureImageUrl}
           onBroken={(u) => setBroken((b) => new Set(b).add(u))}
         />
       ) : (
@@ -629,7 +637,7 @@ function RegNumber({ regNo }: { regNo: string }) {
   );
 }
 
-const TABS = ["summary", "progress", "cost", "promoters", "track", "brochure", "documents"];
+const TABS = ["summary", "brochure", "progress", "cost", "promoters", "track", "papers", "documents"];
 
 function Loaded({ basic, initialTab }: { basic: ProjectBasic; initialTab: string | null }) {
   const back = useBack("/search");
@@ -759,6 +767,7 @@ function Loaded({ basic, initialTab }: { basic: ProjectBasic; initialTab: string
           className="w-full justify-start overflow-x-auto [scrollbar-width:none] sm:w-fit max-md:group-data-horizontal/tabs:h-12"
         >
           <TabsTrigger value="summary">Summary</TabsTrigger>
+          <TabsTrigger value="brochure">Brochure</TabsTrigger>
           <TabsTrigger value="progress">
             <span className="sm:hidden">Progress</span>
             <span className="max-sm:hidden">Progress & RERA</span>
@@ -769,7 +778,7 @@ function Loaded({ basic, initialTab }: { basic: ProjectBasic; initialTab: string
             <span className="sm:hidden">Record</span>
             <span className="max-sm:hidden">Track record</span>
           </TabsTrigger>
-          <TabsTrigger value="brochure">
+          <TabsTrigger value="papers">
             <span className="sm:hidden">Plans</span>
             <span className="max-sm:hidden">Plans & papers</span>
           </TabsTrigger>
@@ -803,6 +812,9 @@ function Loaded({ basic, initialTab }: { basic: ProjectBasic; initialTab: string
             Source: Gujarat RERA public portal
           </p>
         </TabsContent>
+        <TabsContent value="brochure" className={PANEL}>
+          <BrochureCard d={detail} locked={locked} />
+        </TabsContent>
         <TabsContent value="progress" className={PANEL}>
           {locked ? <LoginPrompt className="lg:col-span-2" /> : <ProgressTab d={detail} p={p} />}
         </TabsContent>
@@ -822,11 +834,11 @@ function Loaded({ basic, initialTab }: { basic: ProjectBasic; initialTab: string
             <TrackRecordTab promoterId={basic.promoterId} ready={auth === "signed-in"} />
           )}
         </TabsContent>
-        <TabsContent value="brochure" className={PANEL}>
+        <TabsContent value="papers" className={PANEL}>
           {locked ? (
             <LoginPrompt
               className="lg:col-span-2"
-              description="The brochure, approved plans, specification and sale agreement are available after you log in."
+              description="Approved plans, specification, sale agreement, layout plan, title papers and BU permissions are available after you log in."
             />
           ) : (
             <PapersTab d={detail} />
