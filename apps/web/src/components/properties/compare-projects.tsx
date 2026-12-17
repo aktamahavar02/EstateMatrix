@@ -237,8 +237,8 @@ export default function CompareProjects({ ids }: { ids: number[] }) {
                       >
                         <div className="flex flex-col gap-2">
                           <Cover
-                            key={b?.brochureImageUrl ?? b?.coverUid}
-                            src={b?.brochureImageUrl ?? (b?.coverUid ? photoUrl(b.coverUid) : null)}
+                            key={b?.images[0]?.card ?? b?.coverUid}
+                            src={b?.images[0]?.card ?? (b?.coverUid ? photoUrl(b.coverUid) : null)}
                           />
                           <div className="flex items-start justify-between gap-2">
                             {b ? (

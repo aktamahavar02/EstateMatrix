@@ -111,7 +111,7 @@ function SearchSheet({ initial, onClose, onPlace, onProject, onSubmit }: Actions
     placeholderData: keepPreviousData,
   });
   const projects = useQuery({
-    ...trpc.rera.list.queryOptions({ query: term, criteria: toCriteria(EMPTY_FILTERS, "sqm"), sort: "relevance" }),
+    ...trpc.rera.list.queryOptions({ query: term, criteria: toCriteria(EMPTY_FILTERS), sort: "relevance" }),
     enabled,
     staleTime: STALE_MS,
     placeholderData: keepPreviousData,

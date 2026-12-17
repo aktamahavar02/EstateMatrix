@@ -162,7 +162,7 @@ export default function PropertyExplorer({
 
   const scoped = {
     ...(browsing ? { bbox: debouncedView?.bbox } : { query: q }),
-    criteria: toCriteria(filters, unit),
+    criteria: toCriteria(filters),
   };
   const search = useQuery({
     // A search is not tied to the viewport, but its groups still depend on the zoom.
@@ -309,7 +309,7 @@ export default function PropertyExplorer({
         filters={filters}
         onFiltersChange={setFilters}
         onClearFilters={() => clearFilters(filters, setFilters)}
-        activeFilters={activeFilterCount(filters, unit)}
+        activeFilters={activeFilterCount(filters)}
         panelOpen={panelOpen}
         onPanelOpenChange={setPanelOpen}
         typeCounts={typeCounts}
@@ -370,7 +370,7 @@ export default function PropertyExplorer({
           }
           savedView={() => readSlot(scope).view}
           onViewChange={setView}
-          criteria={toCriteria(filters, unit)}
+          criteria={toCriteria(filters)}
           browsing={browsing}
           onMoved={(v) => patchSlot(scope, { view: v })}
           inventory={inventory}
@@ -460,9 +460,9 @@ export default function PropertyExplorer({
             onClick={() => setFilterSheet(true)}
           >
             <SlidersHorizontalIcon />
-            {activeFilterCount(filters, unit) > 0 && (
+            {activeFilterCount(filters) > 0 && (
               <Badge className="absolute -top-1.5 -right-1.5 h-4 min-w-4 px-1">
-                {activeFilterCount(filters, unit)}
+                {activeFilterCount(filters)}
               </Badge>
             )}
           </Button>
@@ -486,8 +486,8 @@ export default function PropertyExplorer({
             <div className="flex flex-col gap-0.5 border-b px-4 pt-4 pb-3 pr-14">
               <DialogTitle className="text-base">Filters</DialogTitle>
               <DialogDescription>
-                {activeFilterCount(filters, unit) > 0
-                  ? `${activeFilterCount(filters, unit)} on · results update as you change them`
+                {activeFilterCount(filters) > 0
+                  ? `${activeFilterCount(filters)} on · results update as you change them`
                   : "Results update as you change them"}
               </DialogDescription>
             </div>
@@ -496,7 +496,7 @@ export default function PropertyExplorer({
               filters={filters}
               unit={unit}
               typeCounts={typeCounts}
-              active={activeFilterCount(filters, unit)}
+              active={activeFilterCount(filters)}
               onChange={setFilters}
               onClear={() => clearFilters(filters, setFilters)}
             />

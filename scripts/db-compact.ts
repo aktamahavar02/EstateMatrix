@@ -11,6 +11,7 @@
 /** The tables each bulk script writes. */
 export const COMPACT_TABLES = {
   list: ["project"],
+  images: ["project", "project_image"],
   inventory: ["inventory_snapshot", "inventory_block_snapshot"],
   // project_unit is left out: saves only touch it when units change, and it is the largest table to lock.
   detail: [

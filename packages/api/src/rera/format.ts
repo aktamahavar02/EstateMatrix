@@ -47,7 +47,7 @@ export function inrCompact(n: number | null | undefined): string {
 export const AREA_UNIT_INFO: Record<AreaUnit, { label: string; short: string; perSqm: number; decimals: number }> = {
   sqm: { label: "Square metre", short: "m²", perSqm: 1, decimals: 2 },
   sqft: { label: "Square foot", short: "sq ft", perSqm: 10.7639, decimals: 0 },
-  sqyd: { label: "Square yard", short: "sq yd", perSqm: 1.19599, decimals: 1 },
+  sqyd: { label: "Square yard (var)", short: "sq yd", perSqm: 1.19599, decimals: 1 },
 };
 
 /** "1,076 sq ft", or an em dash when there is no area. */
@@ -115,6 +115,9 @@ export function monthsSince(iso: string, now = Date.now()): number {
 /** Budget choices for the filters, in ₹. */
 const LAKH = 100_000;
 const CRORE = 10_000_000;
+/** Choices for the total-units filter: small societies to townships. */
+export const UNIT_COUNT_STEPS = [10, 25, 50, 100, 150, 200, 300, 500, 1000];
+
 export const BUDGET_STEPS = [
   10 * LAKH,
   20 * LAKH,

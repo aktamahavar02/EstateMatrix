@@ -1,12 +1,14 @@
 import { db } from "@niveshghar/db";
 import * as t from "@niveshghar/db/schema/places";
 import { project } from "@niveshghar/db/schema/rera";
-import { and, eq, isNotNull, sql, type SQL } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, sql, type SQL } from "drizzle-orm";
 
 import { searchTokens } from "./store";
 import type { PlaceSearchResult, PlaceSuggestion } from "./types";
 
 const LIMIT = 6;
+/** Place kinds that name an area people live in, for the area filter: no stations, malls or sights. */
+export const AREA_KINDS = ["city", "town", "suburb", "quarter", "neighbourhood", "locality", "village", "hamlet"] as const;
 /** Lower than project search: place names are short, so one typo costs a bigger share of the word. */
 const MIN_SIMILARITY = 0.4;
 const MIN_FUZZY_LENGTH = 4;
@@ -45,7 +47,7 @@ function swaps(word: string): string[] {
  * misspelt city ("ahemdabad") beats a village that merely contains those letters ("Mahemdabad").
  * `closeMatch` says the best suggestion is a close spelling, not what was typed.
  */
-export async function searchPlaces(query: string): Promise<PlaceSearchResult> {
+export async function searchPlaces(query: string, kinds?: readonly string[]): Promise<PlaceSearchResult> {
   const tokens = searchTokens(query);
   const joined = tokens.join("");
   if ([...joined].length < 2) return { places: [], closeMatch: false };
@@ -75,7 +77,12 @@ export async function searchPlaces(query: string): Promise<PlaceSearchResult> {
   const rows = await db
     .select({ ...columns, literal: sql<boolean>`${literal}` })
     .from(t.place)
-    .where(fuzzy ? sql`(${literal} or (${close}) or (${swappedHit}))` : literal)
+    .where(
+      and(
+        fuzzy ? sql`(${literal} or (${close}) or (${swappedHit}))` : literal,
+        kinds ? inArray(t.place.kind, [...kinds]) : undefined,
+      ),
+    )
     .orderBy(
       sql`(
         (case when ${name} = ${phrase} then 1000 else 0 end)

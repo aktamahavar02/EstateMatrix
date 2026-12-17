@@ -4,7 +4,7 @@ import z from "zod";
 import { protectedProcedure, publicProcedure, router } from "../index";
 import { detailDataSchema } from "../rera/detail-schema";
 import { nearbyDataSchema } from "../rera/nearby";
-import { allowPlaceSearch, searchPlaces } from "../rera/places";
+import { allowPlaceSearch, AREA_KINDS, searchPlaces } from "../rera/places";
 import {
   getDetailView,
   getNearbyView,
@@ -44,11 +44,14 @@ const searchInput = z.object({
     budgetMax: z.number().positive().nullable(),
     sizeMinM2: z.number().positive().nullable(),
     sizeMaxM2: z.number().positive().nullable(),
+    unitsMin: z.number().int().positive().nullable().optional(),
+    unitsMax: z.number().int().positive().nullable().optional(),
     possessionByYear: z.number().int().min(2000).max(2100).nullable(),
     hideFullyBooked: z.boolean(),
     recentOnly: z.boolean(),
     // Optional: phone apps already installed do not send it.
     hideProblems: z.boolean().optional(),
+    areas: z.array(z.string().max(40)).max(10).optional(),
   }),
 });
 
@@ -98,6 +101,19 @@ export const reraRouter = router({
         });
       }
       return searchPlaces(input.query);
+    }),
+
+  /** Suggestions for the area filter: the place search, limited to areas (no stations, malls or sights). */
+  areas: publicProcedure
+    .input(z.object({ query: z.string().max(80) }))
+    .query(async ({ input, ctx }) => {
+      if (!allowPlaceSearch(ctx.ip)) {
+        throw new TRPCError({
+          code: "TOO_MANY_REQUESTS",
+          message: "Too many searches. Try again in a minute.",
+        });
+      }
+      return searchPlaces(input.query, AREA_KINDS);
     }),
 
   /** Saved facts for one project. Public: needs no login and no GujRERA call. */

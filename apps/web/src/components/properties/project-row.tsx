@@ -1,7 +1,8 @@
 "use client";
 import { Badge } from "@niveshghar/ui/components/badge";
-import { MapPinIcon, MapPinOffIcon } from "lucide-react";
+import { Building2Icon, MapPinIcon, MapPinOffIcon } from "lucide-react";
 import Link from "next/link";
+import { useState } from "react";
 
 import {
   AREA_UNIT_INFO,
@@ -12,10 +13,17 @@ import {
   soldPercent,
   startingCost,
 } from "./constants";
+import { Photo } from "./photo";
 import SaveButton from "./save-button";
 import TypeDot from "./type-dot";
 import type { Inventory, Property } from "./types";
 import { useAreaUnit } from "./use-area-unit";
+
+function costLabel(p: Property): string {
+  if (startingCost(p) == null) return "Price n/a";
+  if (p.costRange[0] === p.costRange[1]) return inrCompact(p.costRange[0]);
+  return `${inrCompact(startingCost(p))} – ${inrCompact(Math.max(...p.costRange.map((c) => c ?? 0)))}`;
+}
 
 /** One project in a list. Without `onSelect`, a click opens the project's page. */
 export default function ProjectRow({
@@ -61,11 +69,7 @@ export default function ProjectRow({
         </span>
         <span className="flex flex-wrap items-center gap-1.5">
           <Badge variant="secondary" className="font-semibold text-primary">
-            {startingCost(p) == null
-              ? "Price n/a"
-              : p.costRange[0] === p.costRange[1]
-                ? inrCompact(p.costRange[0])
-                : `${inrCompact(startingCost(p))} – ${inrCompact(Math.max(...p.costRange.map((c) => c ?? 0)))}`}
+            {costLabel(p)}
           </Badge>
           {soldPercent(inventory) != null && (
             <Badge variant="outline">{soldPercent(inventory)}% sold</Badge>
@@ -80,6 +84,61 @@ export default function ProjectRow({
             <Badge variant="destructive">{p.problems === 1 ? "1 problem" : `${p.problems} problems`}</Badge>
           )}
           <span className="truncate text-xs text-muted-foreground max-md:basis-full">{p.promoter ?? "—"}</span>
+        </span>
+      </Link>
+    </li>
+  );
+}
+
+/** One project in a grid, led by its picture. A click opens the project's page. */
+export function ProjectCard({ p, inventory }: { p: Property; inventory: Inventory | undefined }) {
+  const unit = useAreaUnit();
+  const [broken, setBroken] = useState(false);
+  const sold = soldPercent(inventory);
+  const rate = pricePerArea(p, unit);
+  return (
+    <li className="relative flex flex-col border [content-visibility:auto] [contain-intrinsic-size:auto_300px]">
+      <SaveButton projectId={p.id} className="absolute top-1.5 right-1.5 z-10 bg-background/80 max-md:size-10" />
+      <Link
+        href={`/projects/${p.id}`}
+        className="flex h-full flex-col hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
+      >
+        <div className="relative aspect-video w-full overflow-hidden bg-muted">
+          {p.cover && !broken ? (
+            <Photo
+              src={p.cover}
+              alt=""
+              loading="lazy"
+              className="size-full object-cover"
+              onError={() => setBroken(true)}
+            />
+          ) : (
+            <span className="flex size-full items-center justify-center text-muted-foreground" aria-hidden>
+              <Building2Icon className="size-8" />
+            </span>
+          )}
+        </div>
+        <span className="flex flex-1 flex-col gap-1 p-2.5">
+          <span className="flex items-center gap-2">
+            <TypeDot color={colorFor(p.projectType)} />
+            <span className="truncate text-sm font-medium">{p.name}</span>
+          </span>
+          <span className="truncate text-xs text-muted-foreground">{p.address ?? "No address"}</span>
+          <span className="mt-auto flex flex-wrap items-center gap-1.5 pt-1">
+            <Badge variant="secondary" className="font-semibold text-primary">
+              {costLabel(p)}
+            </Badge>
+            {sold != null && <Badge variant="outline">{sold}% sold</Badge>}
+            {rate != null && (
+              <Badge variant="outline">
+                ₹{rate.toLocaleString("en-IN")}/{AREA_UNIT_INFO[unit].short}
+              </Badge>
+            )}
+            {!!p.problems && (
+              <Badge variant="destructive">{p.problems === 1 ? "1 problem" : `${p.problems} problems`}</Badge>
+            )}
+          </span>
+          <span className="truncate text-xs text-muted-foreground">{p.promoter ?? "—"}</span>
         </span>
       </Link>
     </li>

@@ -55,7 +55,7 @@ export default function PropertyPreview({ id, onClose, takeFocus = false }: { id
   const p = q.data?.project;
   const inv = q.data?.inventory ?? undefined;
   // The brochure's building image when we have one; GujRERA's cover is usually a site photo.
-  const cover = q.data?.brochureImageUrl ?? (q.data?.coverUid ? photoUrl(q.data.coverUid) : null);
+  const cover = q.data?.images[0]?.card ?? (q.data?.coverUid ? photoUrl(q.data.coverUid) : null);
   const sold = soldPercent(inv);
   const unit = useAreaUnit();
   const perArea = p ? pricePerArea(p, unit) : null;

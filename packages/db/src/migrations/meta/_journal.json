@@ -141,6 +141,13 @@
       "when": 1797442842343,
       "tag": "0019_brochure_image",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797528984764,
+      "tag": "0020_project_image",
+      "breakpoints": true
     }
   ]
 }

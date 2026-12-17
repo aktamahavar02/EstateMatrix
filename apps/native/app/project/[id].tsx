@@ -59,7 +59,7 @@ function Overview({ b }: { b: ProjectBasic }) {
   // has loaded, so a missing or slow photo never leaves an empty box.
   const [photo, setPhoto] = useState<"loading" | "loaded" | "failed">("loading");
   // The brochure's building image when we have one; GujRERA's cover is usually a site photo.
-  const cover = b.brochureImageUrl ?? (b.coverUid ? gujreraFileUrl(b.coverUid) : null);
+  const cover = b.images[0]?.card ?? (b.coverUid ? gujreraFileUrl(b.coverUid) : null);
   return (
     <View className="gap-4">
       {cover && photo !== "failed" && (

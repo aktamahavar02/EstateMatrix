@@ -233,11 +233,11 @@ export const project = pgTable(
     ),
     coverImageUid: varchar("cover_image_uid"),
     /**
-     * A building photo or render taken from the brochure (scripts/fetch-brochure-images.ts), on our own storage.
-     * GujRERA's own photos are construction-site shots. Null when the brochure has none worth showing.
+     * No longer written or read: images live in `project_image`. Kept only because the deployed build still selects
+     * it; drop it in a migration once this build is live.
      */
     brochureImageUrl: varchar("brochure_image_url"),
-    /** The brochure file the image was looked for in: a new brochure is looked at again. */
+    /** The brochure file last looked at for images (`project_image`): a new brochure is looked at again. */
     brochureImageFrom: varchar("brochure_image_from"),
     certificateUid: varchar("certificate_uid"),
     formOneId: integer("form_one_id"),
@@ -529,6 +529,41 @@ export const projectPhoto = pgTable(
     sortOrder: integer("sort_order").notNull().default(0),
   },
   (t) => [uniqueIndex("project_photo_uq").on(t.projectId, t.fileUid)],
+);
+
+/** What a project image shows. The R2 key's folder (see packages/api/src/rera/images.ts). */
+export const PROJECT_IMAGE_KINDS = ["cover", "gallery", "floor-plan", "layout", "site", "amenity", "location"] as const;
+/** Widths each image is stored at: thumb ~320 px (map, compare), card ~640 px (lists), full ~1600 px (project page). */
+export const PROJECT_IMAGE_SIZES = ["thumb", "card", "full"] as const;
+
+/**
+ * Pictures of a project on our own storage (Cloudflare R2), at `projects/<projectId>/<kind>/<hash>-<size>.webp`.
+ * Files are named by a hash of their content, so they never change and can be cached for good; the URL is built
+ * from these columns and R2_PUBLIC_URL, never stored. Written by scripts/fetch-brochure-images.ts.
+ */
+export const projectImage = pgTable(
+  "project_image",
+  {
+    projectId: integer("project_id")
+      .notNull()
+      .references(() => project.id, { onDelete: "cascade" }),
+    kind: varchar("kind", { enum: PROJECT_IMAGE_KINDS }).notNull(),
+    /** First 16 hex digits of the SHA-256 of the full-size file. */
+    hash: varchar("hash", { length: 16 }).notNull(),
+    /** The sizes stored for this image, from PROJECT_IMAGE_SIZES. */
+    sizes: text("sizes").array().notNull(),
+    /** Of the largest size stored, so pages can hold the space before it loads. */
+    width: integer("width").notNull(),
+    height: integer("height").notNull(),
+    /** Where it came from: 'brochure' (with the brochure's file uid and page number). */
+    source: varchar("source").notNull(),
+    sourceUid: varchar("source_uid"),
+    sourcePage: integer("source_page"),
+    /** Order within the kind: 0 first. */
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ name: "project_image_pkey", columns: [t.projectId, t.kind, t.hash] })],
 );
 
 /** Junction between `user` and `project`: the properties a user has saved. */

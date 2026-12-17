@@ -49,6 +49,8 @@ export type MapProject = {
    * lists only. The project page works out every check itself.
    */
   problems?: number;
+  /** A picture for list cards: the brochure image, else GujRERA's cover photo. Set on lists only. */
+  cover?: string | null;
 };
 
 export const KNOWN_TYPES = [
@@ -90,12 +92,17 @@ export type ProjectCriteria = {
   budgetMax: number | null;
   sizeMinM2: number | null;
   sizeMaxM2: number | null;
+  /** Total units in the project, from its latest inventory. Missing means any. */
+  unitsMin?: number | null;
+  unitsMax?: number | null;
   /** RERA deadline in this year or earlier. */
   possessionByYear: number | null;
   hideFullyBooked: boolean;
   recentOnly: boolean;
   /** Leave out projects where a public health check found a problem. */
   hideProblems?: boolean;
+  /** Areas, any of which the project's name, address or promoter mentions. Empty or missing means anywhere. */
+  areas?: string[];
 };
 
 export type SearchInput = {
@@ -177,6 +184,16 @@ export type SavedProjects = Pick<
 >;
 
 /** Saved facts about a project. Public: needs no login and no per-project GujRERA call. */
+export type ProjectImage = {
+  kind: string;
+  /** ~640 px wide, for cards and popups. */
+  card: string;
+  /** ~1600 px wide, for the project page. */
+  full: string;
+  width: number;
+  height: number;
+};
+
 export type ProjectBasic = {
   project: MapProject;
   /** GujRERA's developer (promoter) id, for the developer profile. Null until the project is linked. */
@@ -189,8 +206,11 @@ export type ProjectBasic = {
   period: string | null;
   description: string | null;
   coverUid: string | null;
-  /** A building photo or render from the brochure, on our storage; preferred over GujRERA's site photos. */
-  brochureImageUrl: string | null;
+  /**
+   * Pictures on our own storage, cover first then gallery: building renders from the brochure, preferred over
+   * GujRERA's site photos. Empty when there are none or image storage is not set up.
+   */
+  images: ProjectImage[];
   /** Latest unit counts with the per-block breakdown. */
   inventory: Inventory | null;
   /** The promoter's RERA completion deadline (ISO). Known for most projects, from the bulk list if not from detail. */

@@ -2,6 +2,8 @@ import { db } from "@niveshghar/db";
 import * as t from "@niveshghar/db/schema/rera";
 import { and, asc, desc, eq, gt, inArray, type SQL, sql } from "drizzle-orm";
 
+import { gujreraFileUrl } from "./format";
+import { type ImageKind, imageUrl } from "./images";
 import { BEHIND_BAD } from "./health";
 import type { DetailData } from "./detail-fetch";
 import type { NearbyData } from "./nearby";
@@ -451,6 +453,8 @@ function filterWhere(c: ProjectCriteria): SQL {
   if (c.budgetMax != null) parts.push(sql`p.cost_low <= ${c.budgetMax}`);
   if (c.sizeMinM2 != null) parts.push(sql`p.area_high_m2 >= ${c.sizeMinM2}`);
   if (c.sizeMaxM2 != null) parts.push(sql`p.area_low_m2 <= ${c.sizeMaxM2}`);
+  if (c.unitsMin != null) parts.push(sql`i.total >= ${c.unitsMin}`);
+  if (c.unitsMax != null) parts.push(sql`i.total <= ${c.unitsMax}`);
   // "By end of 2027" means still to come by then: a deadline already in the past is a delayed or finished
   // project, not one being handed over in the window the buyer asked about.
   if (c.possessionByYear != null)
@@ -460,6 +464,9 @@ function filterWhere(c: ProjectCriteria): SQL {
   if (c.hideFullyBooked) parts.push(sql`not coalesce(${FULLY_BOOKED}, false)`);
   if (c.recentOnly) parts.push(sql`coalesce(${IS_RECENT}, false)`);
   if (c.hideProblems) parts.push(sql`${PROBLEMS} = 0`);
+  const areas = (c.areas ?? []).map((a) => searchTokens(a).join(" ")).filter(Boolean);
+  if (areas.length)
+    parts.push(sql`(${sql.join(areas.map((a) => sql`${haystack} like ${`%${a}%`}`), sql` or `)})`);
   return sql.join(parts, sql` and `);
 }
 
@@ -666,6 +673,7 @@ export async function projectRows(
   const res = await db.execute(sql`
     select p.id, p.name, p.promoter_name, p.project_type, p.address, p.lat, p.lng, p.bad_coordinates,
            p.area_low_m2, p.area_high_m2, p.cost_low, p.cost_high,
+           p.cover_image_uid, ci.kind as image_kind, ci.hash as image_hash, ci.sizes as image_sizes,
            i.total, i.booked, i.unbooked, i.as_of, ${PROBLEMS} as problems
     from project p
     ${join}
@@ -676,6 +684,12 @@ export async function projectRows(
       order by s.fetched_at desc
       limit 1
     ) i on true
+    left join lateral (
+      select kind, hash, sizes from project_image
+      where project_id = p.id and kind in ('cover', 'gallery')
+      order by kind = 'cover' desc, sort_order
+      limit 1
+    ) ci on true
     where ${plottedOnly ? sql`p.bad_coordinates = false and p.lat is not null and` : sql``} ${where}
     order by ${orderBy}
     ${page ? sql`limit ${page.limit} offset ${page.offset}` : sql``}
@@ -699,6 +713,13 @@ export async function projectRows(
         number | null,
       ],
       problems: Number(r.problems),
+      cover:
+        (r.image_hash
+          ? imageUrl(
+              { projectId: Number(r.id), kind: r.image_kind as ImageKind, hash: r.image_hash as string, sizes: r.image_sizes as string[] },
+              "card",
+            )
+          : null) ?? (r.cover_image_uid ? gujreraFileUrl(r.cover_image_uid as string) : null),
     } satisfies MapProject,
     inventory:
       r.total == null
@@ -832,6 +853,11 @@ export async function readBasic(
         .from(t.inventoryBlockSnapshot)
         .where(eq(t.inventoryBlockSnapshot.snapshotId, snap.id))
     : [];
+  const images = await db
+    .select()
+    .from(t.projectImage)
+    .where(and(eq(t.projectImage.projectId, projectId), inArray(t.projectImage.kind, ["cover", "gallery"])))
+    .orderBy(sql`${t.projectImage.kind} = 'cover' desc`, asc(t.projectImage.sortOrder));
   const deadline =
     p.extendedEndDate ?? p.endDate ?? periodEnd(p.registrationPeriod);
   return {
@@ -855,7 +881,11 @@ export async function readBasic(
     period: p.registrationPeriod,
     description: p.description,
     coverUid: p.coverImageUid,
-    brochureImageUrl: p.brochureImageUrl,
+    images: images.flatMap((img) => {
+      const card = imageUrl(img, "card");
+      const full = imageUrl(img, "full");
+      return card && full ? [{ kind: img.kind, card, full, width: img.width, height: img.height }] : [];
+    }),
     inventory: snap
       ? {
           total: snap.total,
@@ -1586,12 +1616,26 @@ export async function projectsNeedingBrochureImage(opts: { ids?: number[]; limit
   return (res.rows as { id: number; file_uid: string }[]).map((r) => ({ id: Number(r.id), brochureUid: r.file_uid }));
 }
 
-/** Record the brochure image (null: the brochure has none worth showing) and which brochure it came from. */
-export async function saveBrochureImage(projectId: number, brochureUid: string, url: string | null) {
-  await db
-    .update(t.project)
-    .set({ brochureImageUrl: url, brochureImageFrom: brochureUid })
-    .where(eq(t.project.id, projectId));
+/**
+ * Replace a project's brochure images with `images` (empty: the brochure has none worth showing) and record which
+ * brochure they came from, together. Images from other sources stay.
+ */
+export async function saveBrochureImages(
+  projectId: number,
+  brochureUid: string,
+  images: Omit<typeof t.projectImage.$inferInsert, "projectId" | "source" | "sourceUid">[],
+) {
+  await db.transaction(async (tx) => {
+    await tx
+      .delete(t.projectImage)
+      .where(and(eq(t.projectImage.projectId, projectId), eq(t.projectImage.source, "brochure")));
+    if (images.length)
+      await tx
+        .insert(t.projectImage)
+        .values(images.map((img) => ({ ...img, projectId, source: "brochure", sourceUid: brochureUid })))
+        .onConflictDoNothing();
+    await tx.update(t.project).set({ brochureImageFrom: brochureUid }).where(eq(t.project.id, projectId));
+  });
 }
 
 /** Promoters owning at least one project, whatever their activity or track-record age (for replaying saved responses). */

@@ -1,7 +1,9 @@
 "use client";
-import type { AreaUnit } from "@niveshghar/api/preferences";
+import { AREA_UNITS, type AreaUnit } from "@niveshghar/api/preferences";
+import { useRef, useState } from "react";
 import { Button } from "@niveshghar/ui/components/button";
 import { Checkbox } from "@niveshghar/ui/components/checkbox";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@niveshghar/ui/components/input-group";
 import { Label } from "@niveshghar/ui/components/label";
 import {
   Select,
@@ -17,10 +19,51 @@ import { cn } from "@niveshghar/ui/lib/utils";
 import { TYPE_MEANING } from "@niveshghar/api/rera/types";
 
 import { AREA_UNIT_INFO, colorForKey, inrCompact, TYPE_ORDER } from "./constants";
-import { BUDGET_STEPS, type FilterState, possessionYears, SIZE_STEPS } from "./filters";
+import { BUDGET_STEPS, type FilterState, possessionYears, SIZE_STEPS, UNIT_COUNT_STEPS } from "./filters";
 import TypeDot from "./type-dot";
 
 const ANY = "any";
+const CUSTOM = "custom";
+
+/** A typed amount, in `unit` steps of `scale` (budget in lakh, size as shown). Enter or leaving the box keeps it. */
+function CustomNumber({
+  label,
+  value,
+  custom,
+  onDone,
+}: {
+  label: string;
+  value: number | null;
+  custom: { unit: string; scale: number };
+  onDone: (n: number | null | undefined) => void;
+}) {
+  const [text, setText] = useState(value == null ? "" : String(+(value / custom.scale).toFixed(2)));
+  const commit = () => {
+    const n = Number(text);
+    // Empty clears the bound; anything else not a positive number leaves it as it was.
+    onDone(text.trim() === "" ? null : Number.isFinite(n) && n > 0 ? Math.round(n * custom.scale * 100) / 100 : undefined);
+  };
+  return (
+    <InputGroup>
+      <InputGroupInput
+        autoFocus
+        type="number"
+        inputMode="decimal"
+        min={0}
+        step="any"
+        aria-label={label}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") commit();
+          if (e.key === "Escape") onDone(undefined);
+        }}
+      />
+      <InputGroupAddon align="inline-end">{custom.unit}</InputGroupAddon>
+    </InputGroup>
+  );
+}
 
 function Choice({
   label,
@@ -29,6 +72,7 @@ function Choice({
   options,
   format,
   onChange,
+  custom,
 }: {
   label: string;
   anyLabel: string;
@@ -36,21 +80,51 @@ function Choice({
   options: number[];
   format: (n: number) => string;
   onChange: (n: number | null) => void;
+  /** Offer "Custom…", typed in `unit`. */
+  custom?: { unit: string; scale: number };
 }) {
+  const [editing, setEditing] = useState(false);
+  // "Custom…" swaps the trigger for a box once the list has closed. The list must not hand focus back on
+  // closing: with the trigger gone, Base UI sends it to an earlier focused control (such as the unit picker),
+  // and the box, losing focus, closes again.
+  const wantsCustom = useRef(false);
+  if (editing && custom)
+    return (
+      <CustomNumber
+        label={label}
+        value={value}
+        custom={custom}
+        onDone={(n) => {
+          wantsCustom.current = false;
+          setEditing(false);
+          if (n !== undefined) onChange(n);
+        }}
+      />
+    );
+  // A typed value is not one of the steps, but still has to show as picked.
+  const listed = value == null || options.includes(value) ? options : [...options, value].sort((a, b) => a - b);
   const items = [
     { value: ANY, label: anyLabel },
-    ...options.map((n) => ({ value: String(n), label: format(n) })),
+    ...listed.map((n) => ({ value: String(n), label: format(n) })),
+    ...(custom ? [{ value: CUSTOM, label: "Custom…" }] : []),
   ];
   return (
     <Select
       value={value == null ? ANY : String(value)}
-      onValueChange={(v) => onChange(v === ANY || v == null ? null : Number(v))}
+      onValueChange={(v) => {
+        if (v === CUSTOM) wantsCustom.current = true;
+        else onChange(v === ANY || v == null ? null : Number(v));
+      }}
+      onOpenChangeComplete={(open) => {
+        // The flag stays set while the box shows: unmounting the list asks `finalFocus` once more.
+        if (!open && wantsCustom.current) setEditing(true);
+      }}
       items={items}
     >
       <SelectTrigger className="w-full" aria-label={label}>
         <SelectValue />
       </SelectTrigger>
-      <SelectContent>
+      <SelectContent finalFocus={() => !wantsCustom.current}>
         <SelectGroup>
           {items.map((o) => (
             <SelectItem key={o.value} value={o.value}>
@@ -71,8 +145,13 @@ function Range({
   min,
   max,
   onChange,
+  action,
+  custom,
 }: {
   legend: string;
+  custom: { unit: string; scale: number };
+  /** Shown beside the legend, such as a unit picker. */
+  action?: React.ReactNode;
   steps: number[];
   format: (n: number) => string;
   min: number | null;
@@ -81,7 +160,10 @@ function Range({
 }) {
   return (
     <fieldset className="flex flex-col gap-1.5">
-      <legend className="pb-1.5 text-xs font-medium">{legend}</legend>
+      <legend className="flex w-full items-center justify-between gap-2 pb-1.5 text-xs font-medium">
+        {legend}
+        {action}
+      </legend>
       <div className="grid grid-cols-2 gap-2">
         <Choice
           label={`Minimum ${legend.toLowerCase()}`}
@@ -89,7 +171,9 @@ function Range({
           value={min}
           options={steps.filter((n) => max == null || n <= max)}
           format={format}
-          onChange={(n) => onChange(n, max)}
+          custom={custom}
+          // A typed bound can cross the other one, which then gives way.
+          onChange={(n) => onChange(n, n != null && max != null && n > max ? null : max)}
         />
         <Choice
           label={`Maximum ${legend.toLowerCase()}`}
@@ -97,7 +181,8 @@ function Range({
           value={max}
           options={steps.filter((n) => min == null || n >= min)}
           format={format}
-          onChange={(n) => onChange(min, n)}
+          custom={custom}
+          onChange={(n) => onChange(n != null && min != null && n < min ? null : min, n)}
         />
       </div>
     </fieldset>
@@ -122,9 +207,17 @@ export default function PropertyFilters({
   onClear: () => void;
   className?: string;
 }) {
-  const { short } = AREA_UNIT_INFO[unit];
   const set = (patch: Partial<FilterState>) => onChange({ ...filters, ...patch });
-  const sizeApplies = filters.sizeUnit === unit;
+  // A picked size keeps its own unit; with none picked, the panel offers the user's chosen unit, else the profile one.
+  const hasSize = filters.sizeMin != null || filters.sizeMax != null;
+  const [picked, setPicked] = useState<AreaUnit | null>(null);
+  const sizeUnit = hasSize ? filters.sizeUnit : (picked ?? unit);
+  const pickUnit = (u: AreaUnit) => {
+    setPicked(u);
+    // Steps differ per unit, so a picked size cannot carry over.
+    if (hasSize) set({ sizeUnit: u, sizeMin: null, sizeMax: null });
+  };
+  const unitItems = AREA_UNITS.map((u) => ({ value: u, label: AREA_UNIT_INFO[u].label }));
 
   const toggleType = (type: string, on: boolean) =>
     set({ types: on ? [...filters.types, type] : filters.types.filter((t) => t !== type) });
@@ -133,6 +226,7 @@ export default function PropertyFilters({
     <div className={cn("flex max-h-[45vh] flex-col gap-3 overflow-y-auto border p-3", className)}>
       <Range
         legend="Budget"
+        custom={{ unit: "₹ lakh", scale: 100_000 }}
         steps={BUDGET_STEPS}
         format={inrCompact}
         min={filters.budgetMin}
@@ -140,12 +234,40 @@ export default function PropertyFilters({
         onChange={(budgetMin, budgetMax) => set({ budgetMin, budgetMax })}
       />
       <Range
-        legend={`Unit size (${short})`}
-        steps={SIZE_STEPS[unit]}
+        legend={`Unit size (${sizeUnit === "sqyd" ? "sq yd / var" : AREA_UNIT_INFO[sizeUnit].short})`}
+        action={
+          <Select value={sizeUnit} onValueChange={(v) => v && pickUnit(v as AreaUnit)} items={unitItems}>
+            <SelectTrigger size="sm" className="h-7 text-xs" aria-label="Size unit">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectGroup>
+                {unitItems.map((o) => (
+                  <SelectItem key={o.value} value={o.value}>
+                    {o.label}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+        }
+        custom={{ unit: AREA_UNIT_INFO[sizeUnit].short, scale: 1 }}
+        steps={SIZE_STEPS[sizeUnit]}
         format={(n) => n.toLocaleString("en-IN")}
-        min={sizeApplies ? filters.sizeMin : null}
-        max={sizeApplies ? filters.sizeMax : null}
-        onChange={(sizeMin, sizeMax) => set({ sizeUnit: unit, sizeMin, sizeMax })}
+        min={filters.sizeMin}
+        max={filters.sizeMax}
+        onChange={(sizeMin, sizeMax) => set({ sizeUnit, sizeMin, sizeMax })}
+      />
+      <Range
+        legend="Total units"
+        custom={{ unit: "units", scale: 1 }}
+        steps={UNIT_COUNT_STEPS}
+        format={(n) => n.toLocaleString("en-IN")}
+        min={filters.unitsMin}
+        max={filters.unitsMax}
+        onChange={(unitsMin, unitsMax) =>
+          set({ unitsMin: unitsMin && Math.round(unitsMin), unitsMax: unitsMax && Math.round(unitsMax) })
+        }
       />
 
       <div className="flex flex-col gap-1.5">

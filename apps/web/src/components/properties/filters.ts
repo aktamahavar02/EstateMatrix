@@ -1,4 +1,3 @@
-import type { AreaUnit } from "@niveshghar/api/preferences";
 import type { ProjectCriteria } from "@niveshghar/api/rera/types";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -13,11 +12,14 @@ export const filterState = z.object({
   sizeUnit: z.enum(["sqm", "sqft", "sqyd"]),
   sizeMin: z.number().positive().nullable(),
   sizeMax: z.number().positive().nullable(),
+  unitsMin: z.number().int().positive().nullable().default(null),
+  unitsMax: z.number().int().positive().nullable().default(null),
   possessionBy: z.number().int().nullable(),
   hideFullyBooked: z.boolean(),
   recentOnly: z.boolean(),
   // Defaulted so filters remembered before this existed still load.
   hideProblems: z.boolean().default(false),
+  areas: z.array(z.string()).default([]),
 });
 export type FilterState = z.infer<typeof filterState>;
 
@@ -28,42 +30,46 @@ export const EMPTY_FILTERS: FilterState = {
   sizeUnit: "sqm",
   sizeMin: null,
   sizeMax: null,
+  unitsMin: null,
+  unitsMax: null,
   possessionBy: null,
   hideFullyBooked: false,
   recentOnly: false,
   hideProblems: false,
+  areas: [],
 };
 
-export { BUDGET_STEPS, possessionYears, SIZE_STEPS } from "@niveshghar/api/rera/format";
+export { BUDGET_STEPS, possessionYears, SIZE_STEPS, UNIT_COUNT_STEPS } from "@niveshghar/api/rera/format";
 
-/** A size picked in another unit is dropped, because the panel could no longer show it as a choice. */
-const sizeApplies = (f: FilterState, unit: AreaUnit) => f.sizeUnit === unit;
-
-export function activeFilterCount(f: FilterState, unit: AreaUnit): number {
+export function activeFilterCount(f: FilterState): number {
   return [
     f.types.length > 0,
     f.budgetMin != null || f.budgetMax != null,
-    sizeApplies(f, unit) && (f.sizeMin != null || f.sizeMax != null),
+    f.sizeMin != null || f.sizeMax != null,
+    f.unitsMin != null || f.unitsMax != null,
     f.possessionBy != null,
     f.hideFullyBooked,
     f.recentOnly,
     f.hideProblems,
+    f.areas.length > 0,
   ].filter(Boolean).length;
 }
 
-export function toCriteria(f: FilterState, unit: AreaUnit): ProjectCriteria {
-  const toM2 = (n: number | null) =>
-    n != null && sizeApplies(f, unit) ? n / AREA_UNIT_INFO[unit].perSqm : null;
+export function toCriteria(f: FilterState): ProjectCriteria {
+  const toM2 = (n: number | null) => (n != null ? n / AREA_UNIT_INFO[f.sizeUnit].perSqm : null);
   return {
     types: [...f.types].sort(),
     budgetMin: f.budgetMin,
     budgetMax: f.budgetMax,
     sizeMinM2: toM2(f.sizeMin),
     sizeMaxM2: toM2(f.sizeMax),
+    unitsMin: f.unitsMin,
+    unitsMax: f.unitsMax,
     possessionByYear: f.possessionBy,
     hideFullyBooked: f.hideFullyBooked,
     recentOnly: f.recentOnly,
     hideProblems: f.hideProblems,
+    areas: [...f.areas].sort(),
   };
 }
 

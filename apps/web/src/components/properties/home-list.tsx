@@ -6,7 +6,7 @@ import { Badge } from "@niveshghar/ui/components/badge";
 import { Skeleton } from "@niveshghar/ui/components/skeleton";
 import { cn } from "@niveshghar/ui/lib/utils";
 import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { Loader2Icon, MapIcon, SearchIcon, SlidersHorizontalIcon, XIcon } from "lucide-react";
+import { LayoutGridIcon, ListIcon, Loader2Icon, MapIcon, SearchIcon, SlidersHorizontalIcon, XIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -18,11 +18,12 @@ import { ScrollToTop } from "@/components/scroll-to-top";
 import { trpc } from "@/utils/trpc";
 
 import { filterParams, readUrlFilters } from "./url-filters";
-import { AREA_SHORTCUTS, PAGE_SIZE, type SortKey } from "./constants";
+import AreaChips from "./area-chips";
+import { PAGE_SIZE, type SortKey } from "./constants";
 import { activeFilterCount, clearFilters, type FilterState, toCriteria } from "./filters";
 import { readPreferences, savePreferences, setPendingPlace } from "./map-state";
 import MobileSearch from "./mobile-search";
-import ProjectRow from "./project-row";
+import ProjectRow, { ProjectCard } from "./project-row";
 import PropertyFilters from "./property-filters";
 import SortSelect from "./sort-select";
 import { useAreaUnit } from "./use-area-unit";
@@ -34,6 +35,8 @@ const COUNTS_ZOOM = 7;
  * The home page: search and filters over a list of projects, with the map one button away. It shares its
  * filters and sort with the map, through the same remembered preferences, so both show the same projects.
  */
+const VIEW_KEY = "niveshghar:results-view";
+
 export default function HomeList({ q }: { q: string }) {
   const router = useRouter();
   const unit = useAreaUnit();
@@ -45,6 +48,12 @@ export default function HomeList({ q }: { q: string }) {
   });
   const [sort, setSort] = useState<SortKey>(remembered.sort);
   const [filters, setFilters] = useState<FilterState>(remembered.filters);
+  // List or picture grid, remembered in this browser.
+  const [view, setView] = useState<"list" | "grid">(() => (localStorage.getItem(VIEW_KEY) === "grid" ? "grid" : "list"));
+  const pickView = (v: "list" | "grid") => {
+    setView(v);
+    localStorage.setItem(VIEW_KEY, v);
+  };
   // Only narrow screens can hide the panel: wide ones have room for it beside the list.
   const [panelOpen, setPanelOpen] = useState(false);
 
@@ -57,7 +66,7 @@ export default function HomeList({ q }: { q: string }) {
   // The URL owns the search, so back, forward and shared links land on the same results.
   useEffect(() => setDraft(q), [q]);
 
-  const scoped = { ...(q ? { query: q } : {}), criteria: toCriteria(filters, unit) };
+  const scoped = { ...(q ? { query: q } : {}), criteria: toCriteria(filters) };
   const summary = useQuery({
     ...trpc.rera.search.queryOptions({ ...scoped, zoom: COUNTS_ZOOM }),
     placeholderData: keepPreviousData,
@@ -77,7 +86,7 @@ export default function HomeList({ q }: { q: string }) {
   const matching = counts?.matching ?? 0;
   const left = Math.max(0, matching - items.length);
   const hidden = Math.max(0, (counts?.total ?? 0) - matching);
-  const active = activeFilterCount(filters, unit);
+  const active = activeFilterCount(filters);
   const typeCounts = new Map(Object.entries(counts?.byType ?? {}));
   const error = summary.error ?? list.error;
   const loading = !error && (!summary.data || !list.data);
@@ -168,13 +177,12 @@ export default function HomeList({ q }: { q: string }) {
           </Button>
         </form>
 
-        <div className="flex flex-wrap gap-1.5 max-md:hidden">
-          {AREA_SHORTCUTS.map((s) => (
-            <Button key={s} variant="outline" size="xs" nativeButton={false} render={<Link href={`/search?q=${encodeURIComponent(s)}`} />}>
-              {s}
-            </Button>
-          ))}
-        </div>
+        {/* Pick any number of areas: projects in any of them show. */}
+        <AreaChips
+          className="flex flex-wrap items-center gap-1.5 max-md:hidden"
+          areas={filters.areas}
+          onChange={(areas) => setFilters({ ...filters, areas })}
+        />
 
         <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[18rem_1fr]">
           <aside className={cn("min-w-0 lg:sticky lg:top-4 lg:block", !panelOpen && "hidden")}>
@@ -218,6 +226,22 @@ export default function HomeList({ q }: { q: string }) {
                   {!loading && !updating && hidden > 0 && ` · ${hidden.toLocaleString("en-IN")} hidden by filters`}
                 </span>
               </p>
+              <div className="flex border" role="group" aria-label="Show results as">
+                {(["list", "grid"] as const).map((v) => (
+                  <Button
+                    key={v}
+                    variant={view === v ? "secondary" : "ghost"}
+                    size="icon"
+                    className="size-9 rounded-none"
+                    aria-label={v === "list" ? "List" : "Grid with pictures"}
+                    title={v === "list" ? "List" : "Grid with pictures"}
+                    aria-pressed={view === v}
+                    onClick={() => pickView(v)}
+                  >
+                    {v === "list" ? <ListIcon /> : <LayoutGridIcon />}
+                  </Button>
+                ))}
+              </div>
               <div className="w-56 max-w-full max-md:w-auto max-md:min-w-0 max-md:flex-1">
                 <SortSelect value={sort} searching={!!q} onChange={setSort} />
               </div>
@@ -255,11 +279,19 @@ export default function HomeList({ q }: { q: string }) {
                 )}
               </Empty>
             ) : (
-              <ul className="flex flex-col border border-b-0">
-                {items.map((p) => (
-                  <ProjectRow key={p.id} p={p} inventory={inventory[p.id]} />
-                ))}
-              </ul>
+              view === "grid" ? (
+                <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                  {items.map((p) => (
+                    <ProjectCard key={p.id} p={p} inventory={inventory[p.id]} />
+                  ))}
+                </ul>
+              ) : (
+                <ul className="flex flex-col border border-b-0">
+                  {items.map((p) => (
+                    <ProjectRow key={p.id} p={p} inventory={inventory[p.id]} />
+                  ))}
+                </ul>
+              )
             )}
 
             {left > 0 && !loading && (

@@ -229,8 +229,8 @@ function Gallery({
   name: string;
   /** Image URLs. */
   uids: string[];
-  /** Which of them came from the brochure, for the caption. */
-  brochureSrc: string | null;
+  /** Those that came from the brochure, for the caption. */
+  brochureSrc: Set<string>;
   onBroken: (uid: string) => void;
 }) {
   const [active, setActive] = useState<string | null>(null);
@@ -273,7 +273,7 @@ function Gallery({
           <DialogHeader className="px-2 pt-1">
             <DialogTitle className="truncate">{name}</DialogTitle>
             <DialogDescription>
-              Photo {index + 1} of {uids.length} · {main === brochureSrc ? "from the brochure" : "from GujRERA"}
+              Photo {index + 1} of {uids.length} · {brochureSrc.has(main) ? "from the brochure" : "from GujRERA"}
             </DialogDescription>
           </DialogHeader>
           <div
@@ -369,8 +369,9 @@ function Hero({
     : basic.coverUid
       ? [basic.coverUid]
       : [];
-  // The brochure's building image leads: GujRERA's photos are construction-site shots.
-  const all = [...(basic.brochureImageUrl ? [basic.brochureImageUrl] : []), ...site.map(photoUrl)];
+  // The brochure's images lead: GujRERA's photos are construction-site shots.
+  const ours = basic.images.map((img) => img.full);
+  const all = [...ours, ...site.map(photoUrl)];
   const uids = all.filter((u) => !broken.has(u));
   const showPhotos = uids.length > 0 || photosPending;
   const address = `${basic.project.address ?? "Address not listed"}${basic.pinCode ? ` – ${basic.pinCode}` : ""}`;
@@ -381,7 +382,7 @@ function Hero({
         <Gallery
           name={basic.project.name}
           uids={uids}
-          brochureSrc={basic.brochureImageUrl}
+          brochureSrc={new Set(ours)}
           onBroken={(u) => setBroken((b) => new Set(b).add(u))}
         />
       ) : (

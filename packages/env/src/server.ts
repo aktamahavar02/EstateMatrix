@@ -29,6 +29,8 @@ export const env = createEnv({
     BETTER_AUTH_URL: z.url(),
     CORS_ORIGIN: z.url(),
     NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
+    /** Public base URL of the R2 bucket holding project images. Unset: the site shows GujRERA's photos only. */
+    R2_PUBLIC_URL: z.url().optional(),
   },
   runtimeEnv: runtimeEnv,
   skipValidation: !!process.env.SKIP_ENV_VALIDATION,
