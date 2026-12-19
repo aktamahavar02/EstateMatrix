@@ -1591,12 +1591,34 @@ export async function saveTrackRecord(
   });
 }
 
+/** A project counts as active when it filed a quarterly or annual progress report within this many years. */
+const TRACK_ACTIVE_YEARS = 2;
+/** True for an active project `p` (see TRACK_ACTIVE_YEARS). */
+const ACTIVE_PROJECT = sql`(
+  exists (select 1 from quarter_filing q where q.project_id = p.id and q.submitted_on >= now() - make_interval(years => ${TRACK_ACTIVE_YEARS}))
+  or exists (select 1 from annual_filing a where a.project_id = p.id and a.submitted_on >= now() - make_interval(years => ${TRACK_ACTIVE_YEARS}))
+)`;
+
 /**
- * Projects whose brochure was never looked at for a building image, or was replaced since: those with a recent
- * progress filing first (active, most viewed), then the rest. `ids` looks at those projects again whatever their
- * state. Used by scripts/fetch-brochure-images.ts.
+ * Active projects (TRACK_ACTIVE_YEARS) with a brochure that was never looked at for images, or was replaced since.
+ * Newest registrations (approval date) first. `districts` (GujRERA's names, any case) narrows them down; `ids` looks at those projects again, active, in those
+ * districts or not. Used by scripts/fetch-brochure-images.ts.
  */
-export async function projectsNeedingBrochureImage(opts: { ids?: number[]; limit?: number }) {
+export async function projectsNeedingBrochureImage(opts: { ids?: number[]; limit?: number; districts?: string[] }) {
+  const inDistricts = opts.districts?.length
+    ? sql`and lower(p.district) in (${sql.join(opts.districts.map((x) => sql`${x.toLowerCase()}`), sql`, `)})`
+    : sql``;
+  // How far the whole set is along, for the log: active projects with a brochure, and those already looked at.
+  const [counts] = (
+    await db.execute(sql`
+      select count(*) as total, count(*) filter (where p.brochure_image_from = d.file_uid) as done
+      from project p
+      join lateral (
+        select file_uid from project_document where project_id = p.id and kind = 'Brochure' order by id limit 1
+      ) d on true
+      where ${ACTIVE_PROJECT} ${inDistricts}
+    `)
+  ).rows as { total: string; done: string }[];
   const res = await db.execute(sql`
     select p.id, d.file_uid
     from project p
@@ -1606,14 +1628,25 @@ export async function projectsNeedingBrochureImage(opts: { ids?: number[]; limit
     where ${
       opts.ids?.length
         ? sql`p.id in (${sql.join(opts.ids.map((id) => sql`${id}`), sql`, `)})`
-        : sql`p.brochure_image_from is distinct from d.file_uid`
+        : sql`p.brochure_image_from is distinct from d.file_uid and ${ACTIVE_PROJECT} ${inDistricts}`
     }
-    order by exists (
-      select 1 from quarter_filing q where q.project_id = p.id and q.submitted_on >= now() - interval '2 years'
-    ) desc, p.id
+    -- Newest RERA registrations first. A few approval dates are typos in the future: those count as today.
+    order by least(p.approved_on, current_date) desc nulls last, p.id desc
     ${opts.limit ? sql`limit ${opts.limit}` : sql``}
   `);
-  return (res.rows as { id: number; file_uid: string }[]).map((r) => ({ id: Number(r.id), brochureUid: r.file_uid }));
+  return {
+    todo: (res.rows as { id: number; file_uid: string }[]).map((r) => ({ id: Number(r.id), brochureUid: r.file_uid })),
+    total: Number(counts!.total),
+    done: Number(counts!.done),
+  };
+}
+
+/** Every stored image of a project, whatever its source: the files its R2 folder should hold. */
+export async function projectImageRows(projectId: number) {
+  return db
+    .select({ kind: t.projectImage.kind, hash: t.projectImage.hash, sizes: t.projectImage.sizes })
+    .from(t.projectImage)
+    .where(eq(t.projectImage.projectId, projectId));
 }
 
 /**
@@ -1644,8 +1677,6 @@ export async function promotersWithProjects(): Promise<number[]> {
   return (res.rows as { id: number }[]).map((r) => Number(r.id));
 }
 
-/** A project counts as active when it filed a quarterly or annual progress report within this many years. */
-const TRACK_ACTIVE_YEARS = 2;
 
 /**
  * Promoters whose track record was never fetched or is over DETAIL_REFRESH_DAYS old, owning at least one active
@@ -1653,15 +1684,10 @@ const TRACK_ACTIVE_YEARS = 2;
  * track-record script.
  */
 export async function promotersNeedingTrack(opts: { all?: boolean; limit?: number }): Promise<number[]> {
-  const since = sql`now() - make_interval(years => ${TRACK_ACTIVE_YEARS})`;
   const res = await db.execute(sql`
     select pr.id from promoter pr
     where exists (
-      select 1 from project p where p.promoter_id = pr.id
-        ${opts.all ? sql`` : sql`and (
-          exists (select 1 from quarter_filing q where q.project_id = p.id and q.submitted_on >= ${since})
-          or exists (select 1 from annual_filing a where a.project_id = p.id and a.submitted_on >= ${since})
-        )`}
+      select 1 from project p where p.promoter_id = pr.id ${opts.all ? sql`` : sql`and ${ACTIVE_PROJECT}`}
     )
       and (pr.track_fetched_at is null or pr.track_fetched_at < now() - make_interval(days => ${DETAIL_REFRESH_DAYS}))
     order by pr.track_fetched_at asc nulls first, pr.id

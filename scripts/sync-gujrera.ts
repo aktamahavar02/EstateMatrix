@@ -95,7 +95,7 @@ async function main() {
     { name: "inventory", script: "fetch-gujrera-inventory.ts", args: () => [] },
     { name: "detail", script: "fetch-gujrera-detail.ts", args: () => [] },
     { name: "track record", script: "fetch-gujrera-track.ts", args: () => [] },
-    { name: "brochure image", script: "fetch-brochure-images.ts", args: () => [] },
+    { name: "brochure image", script: "fetch-brochure-images.ts", args: () => ["--retry-exit"] },
   ];
 
   const startedAt = Date.now();
