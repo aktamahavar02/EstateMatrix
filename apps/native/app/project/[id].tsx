@@ -3,11 +3,11 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, Stack, useLocalSearchParams, useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { useState } from "react";
-import { ActivityIndicator, Image, Pressable, ScrollView, Text, View } from "react-native";
+import { ActivityIndicator, Image, Linking, Pressable, ScrollView, Text, View } from "react-native";
 
 import { SaveButton } from "@/components/save-button";
 import { Badge, Button, Card, Loading, Message, Progress, Row, Stat } from "@/components/blocks";
-import { colorFor, gujreraFileUrl, formatAsOf, inrCompact, priceRange, pricePerSqft, soldPercent, formatArea } from "@niveshghar/api/rera/format";
+import { colorFor, gujreraFileUrl, websiteHref, formatAsOf, inrCompact, priceRange, pricePerSqft, soldPercent, formatArea } from "@niveshghar/api/rera/format";
 import { useDetail } from "@/lib/use-detail";
 import { trpc } from "@/utils/trpc";
 
@@ -259,6 +259,7 @@ function Promoter({ d }: { d: ProjectDetail }) {
   const pr = d.promoter;
   if (!pr) return null;
   const dec = pr.declared;
+  const web = dec.website ? websiteHref(dec.website) : null;
   const withCases = d.previous.filter((x) => x.casesPending).length;
   return (
     <Card title="Promoter">
@@ -268,11 +269,27 @@ function Promoter({ d }: { d: ProjectDetail }) {
       {pr.district && <Row label="District" value={pr.district} />}
       {dec.experienceYears != null && <Row label="Experience (declared)" value={`${dec.experienceYears} years`} />}
       {d.previous.length > 0 && <Row label="Earlier projects (declared)" value={String(d.previous.length)} />}
+      {pr.phone && <Contact label="Phone" value={`+91 ${pr.phone}`} url={`tel:+91${pr.phone}`} />}
+      {pr.email && <Contact label="Email" value={pr.email} url={`mailto:${pr.email}`} />}
+      {web && <Contact label="Website" value={dec.website!} url={web} />}
+      {pr.address && <Row label="Office address" value={pr.address} />}
       {withCases > 0 && (
         <Badge tone="warn">{`${withCases} earlier project${withCases === 1 ? "" : "s"} with court cases pending`}</Badge>
       )}
       <Text className="text-xs text-muted-foreground">Declared facts come from the developer and are not verified by GujRERA.</Text>
     </Card>
+  );
+}
+
+/** A contact row that opens the dialler, mail app or browser. */
+function Contact({ label, value, url }: { label: string; value: string; url: string }) {
+  return (
+    <Pressable onPress={() => Linking.openURL(url)} accessibilityRole="link" className="flex-row justify-between gap-3 py-1">
+      <Text className="text-[15px] text-muted-foreground">{label}</Text>
+      <Text className="flex-1 text-right text-[15px] text-blue-600" numberOfLines={1}>
+        {value}
+      </Text>
+    </Pressable>
   );
 }
 

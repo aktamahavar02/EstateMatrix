@@ -4,7 +4,7 @@ import type { Inventory } from "./types";
 
 type J = any;
 
-/** What one full GujRERA project view yields, shaped for storage. Dates are ISO. Contact data is dropped. */
+/** What one full GujRERA project view yields, shaped for storage. Dates are ISO. Only a firm's own contact is kept. */
 export type DetailData = {
   project: {
     promoterName: string | null;
@@ -76,6 +76,9 @@ export type DetailData = {
     district: string | null;
     groupName: string | null;
     website: string | null;
+    /** The firm's registered mobile and email; null for an individual or HUF promoter. */
+    phone: string | null;
+    email: string | null;
     experienceYears: number | null;
     declaredProjects: number | null;
     declaredCompleted: number | null;
@@ -280,6 +283,20 @@ const NOCS: [label: string, key: string][] = [
   ["Environment clearance", "environmentDocUId"],
   ["Airport NOC", "airportDocUId"],
 ];
+
+/** Promoter types that are a person, whose registered mobile and email are their own: never kept. */
+const PERSONAL_PROMOTER = /individual|propri|huf/i;
+
+/** A firm's registered mobile and email, checked for shape. Both null for a person. */
+export function firmContact(pr: J): { phone: string | null; email: string | null } {
+  if (!pr || PERSONAL_PROMOTER.test(String(pr.promoterType ?? ""))) return { phone: null, email: null };
+  const phone = String(pr.mobileNo ?? "").replace(/\D/g, "").replace(/^(91|0)(?=\d{10}$)/, "");
+  const email = String(pr.emailId ?? "").trim().toLowerCase();
+  return {
+    phone: /^[6-9]\d{9}$/.test(phone) ? phone : null,
+    email: email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : null,
+  };
+}
 
 /** GujRERA's own site, which filers enter when they have no website. */
 const NOT_A_WEBSITE = /gujrera\.gujarat\.gov\.in/i;
@@ -559,6 +576,7 @@ export async function fetchDetail(id: number, coverUid: string | null): Promise<
             const w = note(pr.entities_websiteUrl, 300);
             return w && !NOT_A_WEBSITE.test(w) && !/\s/.test(w) ? w : null;
           })(),
+          ...firmContact(pr),
           experienceYears: count(pr.entities_experienceInState),
           declaredProjects: count(pr.entities_totalProjects),
           declaredCompleted: count(pr.entities_noOfProjectsCompleted),

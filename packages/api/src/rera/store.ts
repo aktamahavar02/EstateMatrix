@@ -1196,6 +1196,8 @@ export async function readDetail(
           registered: pr.registeredOn,
           status: pr.status,
           district: pr.district,
+          phone: pr.phone,
+          email: pr.email,
           declared: declaredProfile(pr),
           signatory: partners.find((x) => x.isSignatory)?.name ?? null,
         }

@@ -21,7 +21,8 @@ import { user } from "./auth";
 /**
  * GujRERA project data (Ahmedabad / Gandhinagar). Ids are GujRERA's own ids.
  * Money is INR, areas are m². Filled by the bulk fetch scripts and by signed-in users' browsers.
- * No allottee names, KYC, unit prices or personal contact data are stored.
+ * No allottee names, KYC or unit prices are stored. The only contact data kept is a firm's own office phone and
+ * email (`promoter.phone`, `promoter.email`), never an individual promoter's or a partner's.
  */
 
 const money = (name: string) => numeric(name, { precision: 14, scale: 0, mode: "number" });
@@ -45,6 +46,9 @@ export const promoter = pgTable(
     // unrelated firms share generic names like "Shreeji Developers", so it does not identify a group alone.
     groupName: varchar("group_name"),
     website: varchar("website"),
+    /** The firm's registered mobile and email. Null for an individual or HUF promoter: that is a person's own. */
+    phone: varchar("phone", { length: 15 }),
+    email: varchar("email", { length: 254 }),
     experienceYears: integer("experience_years"),
     declaredProjects: integer("declared_projects"),
     declaredCompleted: integer("declared_completed"),

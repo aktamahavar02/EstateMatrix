@@ -145,3 +145,13 @@ const POSSESSION_YEARS_AHEAD = 5;
 /** Possession-by years offered in the filters: this year and the next four. */
 export const possessionYears = (now = new Date()) =>
   Array.from({ length: POSSESSION_YEARS_AHEAD }, (_, i) => now.getFullYear() + i);
+
+/** Only a website starting with http(s), or a bare domain, becomes a link. */
+export function websiteHref(w: string): string | null {
+  const url = /^https?:\/\//i.test(w) ? w : /^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(w) ? `https://${w}` : null;
+  try {
+    return url && ["http:", "https:"].includes(new URL(url).protocol) ? url : null;
+  } catch {
+    return null;
+  }
+}

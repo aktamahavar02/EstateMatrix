@@ -378,6 +378,9 @@ export type ProjectDetail = {
     registered: string | null;
     status: string | null;
     district: string | null;
+    /** The firm's registered mobile and email. Null for an individual or HUF promoter. */
+    phone: string | null;
+    email: string | null;
     declared: DeclaredProfile;
     /**
      * Only the authorised signatory here. Partner and director names reach browsers only through the

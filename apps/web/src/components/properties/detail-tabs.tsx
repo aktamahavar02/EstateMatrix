@@ -22,7 +22,7 @@ import {
 } from "@niveshghar/ui/components/select";
 import { Skeleton } from "@niveshghar/ui/components/skeleton";
 import { cn } from "@niveshghar/ui/lib/utils";
-import { CheckIcon, DownloadIcon, FileTextIcon, LogInIcon } from "lucide-react";
+import { CheckIcon, DownloadIcon, FileTextIcon, GlobeIcon, LogInIcon, MailIcon, MapPinIcon, PhoneIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, useSyncExternalStore } from "react";
@@ -30,6 +30,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import type { AreaUnit } from "@niveshghar/api/preferences";
 
+import { websiteHref } from "@niveshghar/api/rera/format";
 import { formatArea, inrCompact } from "./constants";
 import { useAreaUnit } from "./use-area-unit";
 import { authClient } from "@/lib/auth-client";
@@ -862,16 +863,6 @@ export function PreviousProjectLine({ x }: { x: ProjectDetail["previous"][number
   );
 }
 
-/** Only a website starting with http(s), or a bare domain, becomes a link. */
-export function websiteHref(w: string): string | null {
-  const url = /^https?:\/\//i.test(w) ? w : /^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(w) ? `https://${w}` : null;
-  try {
-    return url && ["http:", "https:"].includes(new URL(url).protocol) ? url : null;
-  } catch {
-    return null;
-  }
-}
-
 /** What the firm said about itself when registering. */
 export function DeclaredFacts({ p }: { p: NonNullable<ProjectDetail["promoter"]>["declared"] }) {
   const href = p.website ? websiteHref(p.website) : null;
@@ -904,6 +895,45 @@ export function DeclaredFacts({ p }: { p: NonNullable<ProjectDetail["promoter"]>
         ))}
       </dl>
     </div>
+  );
+}
+
+/** How to reach the developer: the firm's registered phone and email, its website and its office address. */
+export function ContactCard({ d, className }: { d: ProjectDetail | null | undefined; className?: string }) {
+  if (d === undefined) return <CardSkeleton rows={2} className={className} />;
+  const pr = d?.promoter;
+  if (!pr) return null;
+  const web = pr.declared.website ? websiteHref(pr.declared.website) : null;
+  const lines: [React.ReactNode, React.ReactNode][] = [];
+  if (pr.phone)
+    lines.push([<PhoneIcon key="i" />, <a key="v" href={`tel:+91${pr.phone}`}>+91 {pr.phone.replace(/^(\d{5})/, "$1 ")}</a>]);
+  if (pr.email) lines.push([<MailIcon key="i" />, <a key="v" href={`mailto:${pr.email}`} className="break-all">{pr.email}</a>]);
+  if (web)
+    lines.push([
+      <GlobeIcon key="i" />,
+      <a key="v" href={web} target="_blank" rel="noreferrer nofollow" className="break-all">
+        {pr.declared.website}
+      </a>,
+    ]);
+  if (pr.address) lines.push([<MapPinIcon key="i" />, <span key="v">{pr.address}</span>]);
+  if (lines.length === 0) return null;
+  return (
+    <Card className={className}>
+      <CardHeader>
+        <CardTitle>Contact the developer</CardTitle>
+        <CardDescription>{pr.name} · as registered with GujRERA</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <ul className="flex flex-col gap-2.5 text-sm">
+          {lines.map(([icon, value], i) => (
+            <li key={i} className="flex items-start gap-2.5 [&_a]:text-primary [&_a]:underline-offset-4 [&_a:hover]:underline [&_svg]:mt-0.5 [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-muted-foreground">
+              {icon}
+              {value}
+            </li>
+          ))}
+        </ul>
+      </CardContent>
+    </Card>
   );
 }
 

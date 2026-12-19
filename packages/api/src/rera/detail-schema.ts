@@ -91,6 +91,8 @@ export const detailDataSchema = z.object({
       district: later(text()),
       groupName: later(text()),
       website: later(text(300)),
+      phone: later(z.string().regex(/^[6-9]\d{9}$/)),
+      email: later(z.string().max(254).regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/)),
       experienceYears: later(n),
       declaredProjects: later(n),
       declaredCompleted: later(n),

@@ -80,6 +80,7 @@ import {
   LoginPrompt,
   ProgressTab,
   PromotersTab,
+  ContactCard,
   SummaryExtras,
   useDetail,
 } from "./detail-tabs";
@@ -806,6 +807,7 @@ function Loaded({ basic, initialTab }: { basic: ProjectBasic; initialTab: string
             <TrackRecordCard promoterId={basic.promoterId} onOpenTab={() => setTab("track")} />
           )}
           {locked ? <LoginPrompt /> : <SummaryExtras d={detail} />}
+          {!locked && <ContactCard d={detail} />}
 
           {loc && <NearbyCard id={p.id} point={loc} />}
 
