@@ -14,14 +14,18 @@ import { useAreaUnit } from "./use-area-unit";
 export default function SortSelect({
   value,
   searching,
+  saved,
   onChange,
 }: {
   value: SortKey;
   searching: boolean;
+  saved?: boolean;
   onChange: (next: SortKey) => void;
 }) {
   const unit = useAreaUnit();
-  const choices = sortOptions(unit, searching);
+  const choices = sortOptions(unit, searching).map((option) =>
+    saved && option.value === "relevance" ? { ...option, label: "Recently saved" } : option,
+  );
   return (
     <Select value={value} onValueChange={(v) => onChange(v as SortKey)} items={choices}>
       <SelectTrigger className="w-full" aria-label="Sort projects">

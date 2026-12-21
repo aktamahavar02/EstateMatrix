@@ -1,3 +1,5 @@
+import type { PropertyType } from "./property-types";
+
 /** DTOs shared by the server and the web app. Dates are ISO (YYYY-MM-DD) strings. */
 
 export type Property = {
@@ -34,6 +36,9 @@ export type Inventory = {
 
 /** Lean project record for the map and sidebar list. Everything else loads on demand via `rera.detail`. */
 export type MapProject = {
+  propertyTypes?: PropertyType[];
+  classificationSource?: string | null;
+  regNo?: string;
   id: number;
   name: string;
   promoter: string | null;
@@ -86,6 +91,7 @@ export const MAX_RATE_PER_SQM = 538195;
 
 /** The sidebar's filters. A range matches when any of a project's units could fall inside it. */
 export type ProjectCriteria = {
+  propertyTypes?: PropertyType[];
   /** Empty means every type. */
   types: string[];
   budgetMin: number | null;
@@ -181,7 +187,7 @@ export type ProjectListPage = {
 export type SavedProjects = Pick<
   SearchResult,
   "markers" | "inventory" | "polygons"
->;
+> & { total: number; byType: Record<string, number> };
 
 /** Saved facts about a project. Public: needs no login and no per-project GujRERA call. */
 export type ProjectImage = {

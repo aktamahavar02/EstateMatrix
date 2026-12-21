@@ -1,4 +1,5 @@
 "use client";
+import { PropertyTypeBadges } from "./property-type-badges";
 import { Badge } from "@niveshghar/ui/components/badge";
 import { Button } from "@niveshghar/ui/components/button";
 import {
@@ -66,7 +67,7 @@ import {
   OVERDUE_AFTER_MONTHS,
   pricePerArea,
   AREA_UNIT_INFO,
-  formatArea,
+  formatUnitSize,
   soldPercent,
   STALE_AFTER_MONTHS,
 } from "./constants";
@@ -510,14 +511,8 @@ function KeyFacts({ basic }: { basic: ProjectBasic }) {
   const { short } = AREA_UNIT_INFO[unit];
 
   const [cost1, cost2] = p.costRange;
-  const [area1, area2] = p.areaRange;
   const perArea = pricePerArea(p, unit);
-  const size =
-    area1 == null && area2 == null
-      ? "—"
-      : area1 === area2
-        ? formatArea(area1, unit)
-        : `${formatArea(area1, unit, false)} – ${formatArea(area2, unit)}`;
+  const size = formatUnitSize(p.areaRange, unit);
 
   const built = progress?.overall ?? null;
   const elapsed = progress?.timeElapsed ?? null;
@@ -722,6 +717,7 @@ function Loaded({ basic, initialTab }: { basic: ProjectBasic; initialTab: string
               <TypeDot color={color} />
               {p.projectType ?? "Unknown type"}
             </Badge>
+            <PropertyTypeBadges project={p} />
             {basic.promoterType && (
               <Badge variant="secondary">{basic.promoterType}</Badge>
             )}

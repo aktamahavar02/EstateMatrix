@@ -9,6 +9,7 @@ import {
   pgTable,
   primaryKey,
   serial,
+  smallint,
   text,
   timestamp,
   unique,
@@ -181,6 +182,9 @@ export const project = pgTable(
     promoterName: varchar("promoter_name"),
     promoterType: varchar("promoter_type"),
     projectType: varchar("project_type"),
+    propertyTypes: text("property_types").array().notNull().default(sql`'{}'::text[]`),
+    classificationSource: varchar("classification_source"),
+    classificationConfidence: smallint("classification_confidence"),
     status: varchar("status"),
     description: text("description"),
     address: text("address"),
@@ -296,6 +300,7 @@ export const project = pgTable(
   },
   (t) => [
     index("project_promoter_idx").on(t.promoterId),
+    index("project_property_types_idx").using("gin", t.propertyTypes),
     index("project_type_idx").on(t.projectType),
     index("project_geo_idx").on(t.lat, t.lng),
     // Speeds the text search: LIKE and typo matching on the normalized words.

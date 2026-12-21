@@ -22,6 +22,8 @@
     "dev:vercel": "vercel dev -L",
     "fetch:gujrera": "tsx scripts/fetch-gujrera.ts",
     "fetch:gujrera:inventory": "tsx scripts/fetch-gujrera-inventory.ts",
+    "classify-properties": "tsx scripts/classify-properties.ts",
+    "fetch-detail": "tsx scripts/fetch-gujrera-detail.ts",
     "fetch:gujrera:detail": "tsx scripts/fetch-gujrera-detail.ts",
     "fetch:gujrera:track": "tsx scripts/fetch-gujrera-track.ts",
     "sync:gujrera": "tsx scripts/sync-gujrera.ts",

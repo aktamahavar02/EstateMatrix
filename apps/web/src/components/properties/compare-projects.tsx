@@ -1,4 +1,5 @@
 "use client";
+import { PropertyTypeBadges } from "./property-type-badges";
 import { ScrollX } from "@/components/scroll-x";
 import { Badge } from "@niveshghar/ui/components/badge";
 import { Button } from "@niveshghar/ui/components/button";
@@ -276,6 +277,7 @@ export default function CompareProjects({ ids }: { ids: number[] }) {
               </thead>
               <tbody>
                 {row("Promoter", (b) => b.project.promoter ?? NOT_AVAILABLE)}
+                {row("Property type", (b) => b.project.propertyTypes?.length ? <PropertyTypeBadges project={b.project} /> : NOT_AVAILABLE)}
                 {row("Type", (b) => b.project.projectType ?? NOT_AVAILABLE)}
                 {row("Price", (b) => {
                   const [low, high] = b.project.costRange;

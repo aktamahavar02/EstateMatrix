@@ -2,6 +2,8 @@ import { db } from "@niveshghar/db";
 import * as t from "@niveshghar/db/schema/rera";
 import { and, asc, desc, eq, gt, inArray, type SQL, sql } from "drizzle-orm";
 
+import { classifyProjects, projectIdMatch } from "./classify-projects";
+import { PROPERTY_TYPES } from "./property-types";
 import { gujreraFileUrl } from "./format";
 import { type ImageKind, imageUrl } from "./images";
 import { BEHIND_BAD } from "./health";
@@ -286,6 +288,8 @@ export async function saveDetail(
       d.photos.map((fileUid, i) => ({ projectId, fileUid, sortOrder: i })),
     );
 
+    await classifyProjects(tx, projectIdMatch(projectId), true);
+
     if (d.inventory)
       await upsertInventory(projectId, d.inventory, tx as unknown as DbOrTx);
   });
@@ -441,6 +445,9 @@ const PROBLEMS = sql`(
 /** The sidebar's filters, for use where `p` and `i` (LATEST_INVENTORY) are in the query. */
 function filterWhere(c: ProjectCriteria): SQL {
   const parts: SQL[] = [sql`true`];
+  if (c.propertyTypes?.length) {
+    parts.push(sql`p.property_types && array[${sql.join(c.propertyTypes.map((type) => sql`${type}`), sql`, `)}]::text[]`);
+  }
   if (c.types.length)
     parts.push(
       sql`${TYPE_KEY} in (${sql.join(
@@ -669,9 +676,12 @@ export async function projectRows(
   join: SQL = sql``,
   plottedOnly = false,
   page?: { limit: number; offset: number },
+  savedCriteria?: ProjectCriteria,
 ) {
   const res = await db.execute(sql`
     select p.id, p.name, p.promoter_name, p.project_type, p.address, p.lat, p.lng, p.bad_coordinates,
+           p.property_types, p.classification_source,
+           ${savedCriteria ? sql`p.reg_no, ${TYPE_KEY} as type_key, (${filterWhere(savedCriteria)}) as matches,` : sql``}
            p.area_low_m2, p.area_high_m2, p.cost_low, p.cost_high,
            p.cover_image_uid, ci.kind as image_kind, ci.hash as image_hash, ci.sizes as image_sizes,
            i.total, i.booked, i.unbooked, i.as_of, ${PROBLEMS} as problems
@@ -696,11 +706,16 @@ export async function projectRows(
   `);
   const n = (v: unknown) => (v == null ? null : Number(v));
   return (res.rows as Record<string, any>[]).map((r) => ({
+    matches: !savedCriteria || r.matches === true,
+    typeKey: r.type_key as string | undefined,
     project: {
+      ...(savedCriteria ? { regNo: r.reg_no as string } : {}),
       id: r.id as number,
       name: r.name as string,
       promoter: (r.promoter_name as string) ?? null,
       projectType: (r.project_type as string) ?? null,
+      propertyTypes: PROPERTY_TYPES.filter((type) => r.property_types?.includes(type)),
+      classificationSource: r.classification_source as string | null,
       address: (r.address as string) ?? null,
       lat: r.lat == null || r.bad_coordinates ? null : Number(r.lat),
       lng: r.lng == null || r.bad_coordinates ? null : Number(r.lng),
@@ -737,15 +752,26 @@ export async function projectRows(
 /** A user's saved projects, newest save first. */
 export async function readSavedProjects(
   userId: string,
+  criteria?: ProjectCriteria,
 ): Promise<SavedProjects> {
-  const rows = await projectRows(
+  const saved = await projectRows(
     sql`up.user_id = ${userId}`,
     sql`up.created_at desc`,
     sql`join user_projects up on up.project_id = p.id`,
+    false,
+    undefined,
+    criteria,
   );
+  const rows = saved.filter((r) => r.matches);
+  const byType: Record<string, number> = {};
+  for (const { typeKey } of saved) {
+    if (typeKey) byType[typeKey] = (byType[typeKey] ?? 0) + 1;
+  }
   const inventory: Record<string, Inventory> = {};
   for (const r of rows) if (r.inventory) inventory[r.project.id] = r.inventory;
   return {
+    total: saved.length,
+    byType,
     markers: rows.map((r) => r.project),
     inventory,
     // The map fits to these, so the current zoom does not matter.
@@ -866,6 +892,8 @@ export async function readBasic(
       name: p.name,
       promoter: p.promoterName,
       projectType: p.projectType,
+      propertyTypes: PROPERTY_TYPES.filter((type) => p.propertyTypes.includes(type)),
+      classificationSource: p.classificationSource,
       address: p.address,
       lat: p.badCoordinates ? null : p.lat,
       lng: p.badCoordinates ? null : p.lng,

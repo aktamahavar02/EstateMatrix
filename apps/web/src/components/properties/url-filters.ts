@@ -1,3 +1,4 @@
+import { PROPERTY_TYPES } from "@niveshghar/api/rera/property-types";
 import { type SortKey, sortOptions, TYPE_ORDER } from "./constants";
 import { EMPTY_FILTERS, type FilterState } from "./filters";
 
@@ -6,7 +7,7 @@ import { EMPTY_FILTERS, type FilterState } from "./filters";
  * of them is followed exactly, with everything it leaves out at the default; with none named, the filters
  * remembered in this browser apply, and are written into the URL so the page can be shared as seen.
  */
-const KEYS = ["type", "area", "budget", "size", "units", "unit", "by", "hide", "sort"] as const;
+const KEYS = ["property", "type", "area", "budget", "size", "units", "unit", "by", "hide", "sort"] as const;
 const SORTS = new Set<string>(sortOptions("sqm").map((o) => o.value));
 const HIDE = { booked: "hideFullyBooked", old: "recentOnly", problems: "hideProblems" } as const;
 
@@ -24,6 +25,7 @@ const rangeText = (min: number | null, max: number | null) => (min == null && ma
 export function readUrlFilters(remembered: { filters: FilterState; sort: SortKey }): { filters: FilterState; sort: SortKey } {
   const p = new URLSearchParams(window.location.search);
   if (!KEYS.some((k) => p.has(k))) return remembered;
+  const properties = (p.get("property") ?? "").split(",").map((t) => t === "bungalow" ? "villa" : t);
   const budget = range(p.get("budget"));
   const size = range(p.get("size"));
   const units = range(p.get("units"));
@@ -34,6 +36,7 @@ export function readUrlFilters(remembered: { filters: FilterState; sort: SortKey
   return {
     filters: {
       ...EMPTY_FILTERS,
+      propertyTypes: PROPERTY_TYPES.filter((type) => properties.includes(type)),
       types: (p.get("type") ?? "").split(",").filter((t) => TYPE_ORDER.includes(t)),
       budgetMin: budget.min,
       budgetMax: budget.max,
@@ -55,6 +58,7 @@ export function readUrlFilters(remembered: { filters: FilterState; sort: SortKey
 export function filterParams(f: FilterState, sort: SortKey): Record<(typeof KEYS)[number], string | null> {
   const size = rangeText(f.sizeMin, f.sizeMax);
   return {
+    property: f.propertyTypes.join(",") || null,
     type: f.types.length ? f.types.join(",") : null,
     area: f.areas.length ? f.areas.join(",") : null,
     budget: rangeText(f.budgetMin, f.budgetMax),
@@ -65,7 +69,7 @@ export function filterParams(f: FilterState, sort: SortKey): Record<(typeof KEYS
     hide:
       (Object.keys(HIDE) as (keyof typeof HIDE)[])
         .filter((k) => f[HIDE[k]])
-        .join(",") || null,
+        .join(",") || "none",
     sort: sort === "relevance" ? null : sort,
   };
 }

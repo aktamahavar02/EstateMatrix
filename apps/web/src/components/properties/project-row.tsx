@@ -1,4 +1,5 @@
 "use client";
+import { PropertyTypeBadges } from "./property-type-badges";
 import { Badge } from "@niveshghar/ui/components/badge";
 import { Building2Icon, MapPinIcon, MapPinOffIcon } from "lucide-react";
 import Link from "next/link";
@@ -14,6 +15,7 @@ import {
   startingCost,
 } from "./constants";
 import { Photo } from "./photo";
+import CompareButton from "./compare-button";
 import SaveButton from "./save-button";
 import TypeDot from "./type-dot";
 import type { Inventory, Property } from "./types";
@@ -25,23 +27,26 @@ function costLabel(p: Property): string {
   return `${inrCompact(startingCost(p))} – ${inrCompact(Math.max(...p.costRange.map((c) => c ?? 0)))}`;
 }
 
+type ProjectProps = {
+  p: Property;
+  inventory: Inventory | undefined;
+  current?: boolean;
+  onSelect?: (p: Property) => void;
+};
+
 /** One project in a list. Without `onSelect`, a click opens the project's page. */
 export default function ProjectRow({
   p,
   inventory,
   current = false,
   onSelect,
-}: {
-  p: Property;
-  inventory: Inventory | undefined;
-  current?: boolean;
-  onSelect?: (p: Property) => void;
-}) {
+}: ProjectProps) {
   const unit = useAreaUnit();
   return (
     // "Show more" can grow a list to thousands of rows: rows off screen skip layout and paint until scrolled to,
     // yet stay in find-in-page and the tab order. `auto` keeps each row's real height once it has been drawn.
     <li className="relative [content-visibility:auto] [contain-intrinsic-size:auto_96px]">
+      <CompareButton compact projectId={p.id} className="absolute top-11 right-1.5 z-10 size-8 aria-pressed:bg-primary aria-pressed:text-primary-foreground max-md:top-12 max-md:size-10" />
       <SaveButton projectId={p.id} className="absolute top-1.5 right-1.5 z-10 max-md:size-10" />
       <Link
         href={`/projects/${p.id}`}
@@ -52,12 +57,13 @@ export default function ProjectRow({
           e.preventDefault();
           onSelect(p);
         }}
-        className="flex w-full flex-col gap-1 border-b py-2.5 pr-10 pl-3 max-md:pr-12 text-left hover:bg-muted focus-visible:bg-muted focus-visible:outline-none aria-[current]:bg-muted"
+        className="flex min-h-24 w-full flex-col gap-1 border-b py-2.5 pr-10 pl-3 max-md:pr-12 text-left hover:bg-muted focus-visible:bg-muted focus-visible:outline-none aria-[current]:bg-muted"
       >
         <span className="flex items-center gap-2">
           <TypeDot color={colorFor(p.projectType)} />
           <span className="truncate text-sm font-medium">{p.name}</span>
         </span>
+        <PropertyTypeBadges project={p} />
         <span className="flex items-center gap-1 truncate text-xs text-muted-foreground">
           {hasLocation(p) ? (
             <MapPinIcon className="size-3 shrink-0" />
@@ -91,17 +97,25 @@ export default function ProjectRow({
 }
 
 /** One project in a grid, led by its picture. A click opens the project's page. */
-export function ProjectCard({ p, inventory }: { p: Property; inventory: Inventory | undefined }) {
+export function ProjectCard({ p, inventory, current, onSelect }: ProjectProps) {
   const unit = useAreaUnit();
   const [broken, setBroken] = useState(false);
   const sold = soldPercent(inventory);
   const rate = pricePerArea(p, unit);
   return (
     <li className="relative flex flex-col border [content-visibility:auto] [contain-intrinsic-size:auto_300px]">
+      <CompareButton compact projectId={p.id} className="absolute top-1.5 left-1.5 z-10 size-8 bg-background/90 aria-pressed:bg-primary aria-pressed:text-primary-foreground max-md:size-10" />
       <SaveButton projectId={p.id} className="absolute top-1.5 right-1.5 z-10 bg-background/80 max-md:size-10" />
       <Link
         href={`/projects/${p.id}`}
-        className="flex h-full flex-col hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
+        aria-current={current ? "true" : undefined}
+        // With `onSelect` it opens the preview. A link still, so a new tab goes straight to the full page.
+        onClick={(e) => {
+          if (!onSelect || e.metaKey || e.ctrlKey || e.shiftKey) return;
+          e.preventDefault();
+          onSelect(p);
+        }}
+        className="flex h-full flex-col aria-[current]:bg-muted hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
       >
         <div className="relative aspect-video w-full overflow-hidden bg-muted">
           {p.cover && !broken ? (
@@ -123,6 +137,7 @@ export function ProjectCard({ p, inventory }: { p: Property; inventory: Inventor
             <TypeDot color={colorFor(p.projectType)} />
             <span className="truncate text-sm font-medium">{p.name}</span>
           </span>
+          <PropertyTypeBadges project={p} />
           <span className="truncate text-xs text-muted-foreground">{p.address ?? "No address"}</span>
           <span className="mt-auto flex flex-wrap items-center gap-1.5 pt-1">
             <Badge variant="secondary" className="font-semibold text-primary">

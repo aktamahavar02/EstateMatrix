@@ -29,12 +29,15 @@ export type MapView = z.infer<typeof mapView>;
 const slot = z.object({ view: mapView.optional(), selectedId: z.number().int().positive().nullable().optional() });
 type Slot = z.infer<typeof slot>;
 
+// Clearing filters still uses EMPTY_FILTERS, even when initial browsing excludes projects.
+const DEFAULT_FILTERS = { ...EMPTY_FILTERS, hideFullyBooked: true, recentOnly: true };
+
 const preferences = z.object({
   collapsed: z.boolean().catch(false),
   sort: z.enum(sortOptions("sqm").map((o) => o.value) as [SortKey, ...SortKey[]]).catch("relevance"),
   panelOpen: z.boolean().catch(false),
   // Anything saved by an older version of the filters is dropped rather than misread.
-  filters: filterState.catch(EMPTY_FILTERS),
+  filters: filterState.catch(DEFAULT_FILTERS),
 });
 export type MapPreferences = z.infer<typeof preferences>;
 
@@ -42,7 +45,7 @@ const DEFAULT_PREFERENCES: MapPreferences = {
   collapsed: false,
   sort: "relevance",
   panelOpen: false,
-  filters: EMPTY_FILTERS,
+  filters: DEFAULT_FILTERS,
 };
 
 // Only the latest search is kept, so old queries do not pile up in the browser.

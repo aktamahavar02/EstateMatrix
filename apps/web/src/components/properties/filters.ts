@@ -1,3 +1,4 @@
+import { PROPERTY_TYPES } from "@niveshghar/api/rera/property-types";
 import type { ProjectCriteria } from "@niveshghar/api/rera/types";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -6,6 +7,7 @@ import { AREA_UNIT_INFO, TYPE_ORDER } from "./constants";
 
 /** What the filter panel holds. Sizes stay in the unit they were picked in, so the choices shown still match. */
 export const filterState = z.object({
+  propertyTypes: z.array(z.enum(PROPERTY_TYPES)).default([]),
   types: z.array(z.string()).transform((types) => types.filter((t) => TYPE_ORDER.includes(t))),
   budgetMin: z.number().positive().nullable(),
   budgetMax: z.number().positive().nullable(),
@@ -24,6 +26,7 @@ export const filterState = z.object({
 export type FilterState = z.infer<typeof filterState>;
 
 export const EMPTY_FILTERS: FilterState = {
+  propertyTypes: [],
   types: [],
   budgetMin: null,
   budgetMax: null,
@@ -43,6 +46,7 @@ export { BUDGET_STEPS, possessionYears, SIZE_STEPS, UNIT_COUNT_STEPS } from "@ni
 
 export function activeFilterCount(f: FilterState): number {
   return [
+    f.propertyTypes.length > 0,
     f.types.length > 0,
     f.budgetMin != null || f.budgetMax != null,
     f.sizeMin != null || f.sizeMax != null,
@@ -58,6 +62,7 @@ export function activeFilterCount(f: FilterState): number {
 export function toCriteria(f: FilterState): ProjectCriteria {
   const toM2 = (n: number | null) => (n != null ? n / AREA_UNIT_INFO[f.sizeUnit].perSqm : null);
   return {
+    propertyTypes: [...f.propertyTypes].sort(),
     types: [...f.types].sort(),
     budgetMin: f.budgetMin,
     budgetMax: f.budgetMax,

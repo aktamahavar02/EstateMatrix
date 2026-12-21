@@ -8,7 +8,7 @@ import { setCompareList, useCompareList } from "./compare-list";
 import { MAX_COMPARED } from "./constants";
 
 /** Adds a project to the comparison, or takes it out. Works without logging in. */
-export default function CompareButton({ projectId, className }: { projectId: number; className?: string }) {
+export default function CompareButton({ projectId, className, compact }: { projectId: number; className?: string; compact?: boolean }) {
   const router = useRouter();
   const list = useCompareList();
   const added = list.includes(projectId);
@@ -37,15 +37,15 @@ export default function CompareButton({ projectId, className }: { projectId: num
   return (
     <Button
       variant={added ? "secondary" : "outline"}
-      size="sm"
+      size={compact ? "icon" : "sm"}
       className={className}
       aria-label={label}
       aria-pressed={added}
       title={label}
       onClick={toggle}
     >
-      <GitCompareIcon data-icon="inline-start" />
-      {added ? "Comparing" : "Compare"}
+      <GitCompareIcon data-icon={compact ? undefined : "inline-start"} />
+      {!compact && (added ? "Comparing" : "Compare")}
     </Button>
   );
 }

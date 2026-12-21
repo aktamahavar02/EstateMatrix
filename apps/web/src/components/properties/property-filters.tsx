@@ -1,6 +1,9 @@
 "use client";
+import { PROPERTY_TYPES, PROPERTY_LABELS } from "@niveshghar/api/rera/property-types";
+import AreaChips from "./area-chips";
 import { AREA_UNITS, type AreaUnit } from "@niveshghar/api/preferences";
-import { useRef, useState } from "react";
+import { ChevronDownIcon } from "lucide-react";
+import { type ReactNode, useRef, useState } from "react";
 import { Button } from "@niveshghar/ui/components/button";
 import { Checkbox } from "@niveshghar/ui/components/checkbox";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@niveshghar/ui/components/input-group";
@@ -21,6 +24,28 @@ import { TYPE_MEANING } from "@niveshghar/api/rera/types";
 import { AREA_UNIT_INFO, colorForKey, inrCompact, TYPE_ORDER } from "./constants";
 import { BUDGET_STEPS, type FilterState, possessionYears, SIZE_STEPS, UNIT_COUNT_STEPS } from "./filters";
 import TypeDot from "./type-dot";
+
+function TypeSection({ title, count, beta, children }: {
+  title: string;
+  count: number;
+  beta?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <details className="group/type shrink-0">
+      <summary className="flex min-h-9 cursor-pointer list-none items-center gap-2 text-xs font-medium max-md:min-h-11 [&::-webkit-details-marker]:hidden">
+        {title}
+        {beta && <span className="rounded bg-muted px-1.5 py-0.5 text-[10px]">Beta</span>}
+        {count > 0 && <span className="text-muted-foreground">{count} selected</span>}
+        <ChevronDownIcon aria-hidden className="ml-auto size-4 group-open/type:rotate-180" />
+      </summary>
+      <fieldset className="flex flex-col gap-2 pt-1 max-md:gap-0">
+        <legend className="sr-only">{title}</legend>
+        {children}
+      </fieldset>
+    </details>
+  );
+}
 
 const ANY = "any";
 const CUSTOM = "custom";
@@ -192,6 +217,7 @@ function Range({
 export default function PropertyFilters({
   filters,
   unit,
+  showAreas,
   typeCounts,
   active,
   onChange,
@@ -200,6 +226,7 @@ export default function PropertyFilters({
 }: {
   filters: FilterState;
   unit: AreaUnit;
+  showAreas?: boolean;
   typeCounts: Map<string, number>;
   /** How many filters are on. */
   active: number;
@@ -224,6 +251,9 @@ export default function PropertyFilters({
 
   return (
     <div className={cn("flex max-h-[45vh] flex-col gap-3 overflow-y-auto border p-3", className)}>
+      {showAreas && (
+        <AreaChips areas={filters.areas} onChange={(areas) => onChange({ ...filters, areas })} />
+      )}
       <Range
         legend="Budget"
         custom={{ unit: "₹ lakh", scale: 100_000 }}
@@ -282,8 +312,26 @@ export default function PropertyFilters({
         />
       </div>
 
-      <fieldset className="flex flex-col gap-2 max-md:gap-0">
-        <legend className="pb-1.5 text-xs font-medium">Project type</legend>
+      <TypeSection title="Property type" count={filters.propertyTypes.length} beta>
+        <p className="text-xs text-muted-foreground">
+          Based on RERA records and building details. Some types are inferred or missing.
+        </p>
+        {PROPERTY_TYPES.map((type) => (
+          <Label key={type} className="flex items-center gap-2 py-1 text-sm font-normal max-md:min-h-10">
+            <Checkbox
+              checked={filters.propertyTypes.includes(type)}
+              onCheckedChange={(on) => set({
+                propertyTypes: on === true
+                  ? [...filters.propertyTypes, type]
+                  : filters.propertyTypes.filter((t) => t !== type),
+              })}
+            />
+            {PROPERTY_LABELS[type]}
+          </Label>
+        ))}
+      </TypeSection>
+
+      <TypeSection title="RERA project type" count={filters.types.length}>
         {TYPE_ORDER.map((type) => (
           <Label key={type} className="flex items-start gap-2 py-1 text-sm font-normal max-md:min-h-10">
             <Checkbox
@@ -302,7 +350,7 @@ export default function PropertyFilters({
             </span>
           </Label>
         ))}
-      </fieldset>
+      </TypeSection>
 
       <fieldset className="flex flex-col gap-2 max-md:gap-0">
         <legend className="pb-1.5 text-xs font-medium">Status</legend>

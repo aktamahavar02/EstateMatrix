@@ -6,7 +6,7 @@ import { Badge } from "@niveshghar/ui/components/badge";
 import { Skeleton } from "@niveshghar/ui/components/skeleton";
 import { cn } from "@niveshghar/ui/lib/utils";
 import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { LayoutGridIcon, ListIcon, Loader2Icon, MapIcon, SearchIcon, SlidersHorizontalIcon, XIcon } from "lucide-react";
+import { Loader2Icon, MapIcon, SearchIcon, SlidersHorizontalIcon, XIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -25,6 +25,7 @@ import { readPreferences, savePreferences, setPendingPlace } from "./map-state";
 import MobileSearch from "./mobile-search";
 import ProjectRow, { ProjectCard } from "./project-row";
 import PropertyFilters from "./property-filters";
+import { useResultsView } from "./use-results-view";
 import SortSelect from "./sort-select";
 import { useAreaUnit } from "./use-area-unit";
 
@@ -35,8 +36,6 @@ const COUNTS_ZOOM = 7;
  * The home page: search and filters over a list of projects, with the map one button away. It shares its
  * filters and sort with the map, through the same remembered preferences, so both show the same projects.
  */
-const VIEW_KEY = "niveshghar:results-view";
-
 export default function HomeList({ q }: { q: string }) {
   const router = useRouter();
   const unit = useAreaUnit();
@@ -48,12 +47,7 @@ export default function HomeList({ q }: { q: string }) {
   });
   const [sort, setSort] = useState<SortKey>(remembered.sort);
   const [filters, setFilters] = useState<FilterState>(remembered.filters);
-  // List or picture grid, remembered in this browser.
-  const [view, setView] = useState<"list" | "grid">(() => (localStorage.getItem(VIEW_KEY) === "grid" ? "grid" : "list"));
-  const pickView = (v: "list" | "grid") => {
-    setView(v);
-    localStorage.setItem(VIEW_KEY, v);
-  };
+  const { view, toggle } = useResultsView();
   // Only narrow screens can hide the panel: wide ones have room for it beside the list.
   const [panelOpen, setPanelOpen] = useState(false);
 
@@ -226,22 +220,7 @@ export default function HomeList({ q }: { q: string }) {
                   {!loading && !updating && hidden > 0 && ` · ${hidden.toLocaleString("en-IN")} hidden by filters`}
                 </span>
               </p>
-              <div className="flex border" role="group" aria-label="Show results as">
-                {(["list", "grid"] as const).map((v) => (
-                  <Button
-                    key={v}
-                    variant={view === v ? "secondary" : "ghost"}
-                    size="icon"
-                    className="size-9 rounded-none"
-                    aria-label={v === "list" ? "List" : "Grid with pictures"}
-                    title={v === "list" ? "List" : "Grid with pictures"}
-                    aria-pressed={view === v}
-                    onClick={() => pickView(v)}
-                  >
-                    {v === "list" ? <ListIcon /> : <LayoutGridIcon />}
-                  </Button>
-                ))}
-              </div>
+              {toggle}
               <div className="w-56 max-w-full max-md:w-auto max-md:min-w-0 max-md:flex-1">
                 <SortSelect value={sort} searching={!!q} onChange={setSort} />
               </div>

@@ -95,7 +95,9 @@ export default function PropertyExplorer({
   });
   const [collapsed, setCollapsed] = useState(remembered.collapsed);
   // Phones show the list or the map, not both. Saved projects start on the list, the map on the map.
-  const [mobileList, setMobileList] = useState(savedMode);
+  const [mobileList, setMobileList] = useState(() =>
+    savedMode && !(readSavedMap() && Number(new URLSearchParams(window.location.search).get("project")) > 0),
+  );
   const [previewFocus, setPreviewFocus] = useState(false);
   // Saved projects open as a plain list; the map beside it is opt-in and remembered on this device.
   const [savedMap, setSavedMap] = useState(readSavedMap);
@@ -125,7 +127,8 @@ export default function PropertyExplorer({
   const scope = scopeFor(mode, q);
   const [selectedId, setSelectedId] = useState(() => {
     const linked = Number(new URLSearchParams(window.location.search).get("project"));
-    return Number.isInteger(linked) && linked > 0 ? linked : (readSlot(scope).selectedId ?? null);
+    if (Number.isInteger(linked) && linked > 0) return linked;
+    return listOnly ? null : (readSlot(scope).selectedId ?? null);
   });
   const [focus, setFocus] = useState<{ lat: number; lng: number } | null>(null);
   // The last project picked: it may be in neither the page of the list nor the map's groups.
@@ -187,7 +190,8 @@ export default function PropertyExplorer({
     enabled: !savedMode && (!browsing || !!debouncedView),
   });
   const savedQuery = useQuery({
-    ...trpc.rera.saved.queryOptions(),
+    ...trpc.rera.saved.queryOptions({ criteria: toCriteria(filters) }),
+    placeholderData: keepPreviousData,
     enabled: savedMode && signedIn,
   });
   const data = search.data;
@@ -214,11 +218,13 @@ export default function PropertyExplorer({
 
   // Saved projects are all in the browser, so the search box filters them as you type.
   const needle = draft.trim().toLowerCase();
+  const regNeedle = needle.replace(/[^a-z0-9]/g, "");
   const savedMarkers = savedData?.markers ?? [];
   const savedResults = sortProperties(
     savedMarkers.filter(
       (p) =>
         !needle ||
+        (!!regNeedle && p.regNo?.toLowerCase().replace(/[^a-z0-9]/g, "").includes(regNeedle)) ||
         [p.name, p.promoter, p.address].some((f) =>
           f?.toLowerCase().includes(needle),
         ),
@@ -234,7 +240,7 @@ export default function PropertyExplorer({
     ? savedResults.length
     : (data?.counts.matching ?? 0);
   const markers = savedMode ? savedResults : (data?.markers ?? []);
-  const typeCounts = new Map(Object.entries(data?.counts.byType ?? {}));
+  const typeCounts = new Map(Object.entries((savedMode ? savedData?.byType : data?.counts.byType) ?? {}));
 
   const select = (p: MapPick) => {
     setSelectedId(p.id);
@@ -312,6 +318,7 @@ export default function PropertyExplorer({
         activeFilters={activeFilterCount(filters)}
         panelOpen={panelOpen}
         onPanelOpenChange={setPanelOpen}
+        onOpenFilters={() => setFilterSheet(true)}
         typeCounts={typeCounts}
         inventory={inventory}
         onSortChange={setSort}
@@ -329,7 +336,7 @@ export default function PropertyExplorer({
         }}
         closeMatch={data?.closeMatch ?? false}
         hiddenByFilters={
-          savedMode ? 0 : Math.max(0, (data?.counts.total ?? 0) - matching)
+          savedMode ? (savedData?.total ?? 0) - savedMarkers.length : Math.max(0, (data?.counts.total ?? 0) - matching)
         }
         selectedId={selectedId}
         onSelect={listOnly ? undefined : select}
@@ -347,7 +354,7 @@ export default function PropertyExplorer({
             </Button>
           ) : undefined
         }
-        total={savedMode ? savedMarkers.length : (data?.counts.total ?? 0)}
+        total={savedMode ? (savedData?.total ?? 0) : (data?.counts.total ?? 0)}
         flaggedCount={
           savedMode
             ? savedResults.length - located.length
@@ -356,6 +363,9 @@ export default function PropertyExplorer({
         collapsed={collapsed}
         mobileList={mobileList}
       />
+      {listOnly && signedIn && selectedId != null && (
+        <PropertyPreview key={selectedId} id={selectedId} onClose={closePreview} takeFocus />
+      )}
       {!listOnly && (
       <div className="@container relative isolate min-w-0 flex-1">
         <PropertyMap
@@ -480,9 +490,8 @@ export default function PropertyExplorer({
         Phones: the filters slide up from the bottom bar that opened them, in reach of the thumb, with the whole
         screen to scroll in. They apply as they change; the button at the foot only closes the sheet.
       */}
-      {!savedMode && (
-        <Dialog open={filterSheet} onOpenChange={setFilterSheet}>
-          <DialogContent className="top-auto bottom-0 left-0 max-h-[85dvh] w-full max-w-none translate-x-0 translate-y-0 gap-0 border-x-0 border-b-0 p-0 pb-[env(safe-area-inset-bottom)] transition-transform duration-200 ease-out data-starting-style:translate-y-full data-starting-style:scale-100 data-starting-style:opacity-100 data-ending-style:translate-y-full data-ending-style:scale-100 data-ending-style:opacity-100 sm:max-w-none md:hidden">
+      <Dialog open={filterSheet} onOpenChange={setFilterSheet}>
+          <DialogContent className="top-auto bottom-0 left-0 max-h-[85dvh] w-full max-w-none translate-x-0 translate-y-0 gap-0 border-x-0 border-b-0 p-0 pb-[env(safe-area-inset-bottom)] transition-transform duration-200 ease-out data-starting-style:translate-y-full data-starting-style:scale-100 data-starting-style:opacity-100 data-ending-style:translate-y-full data-ending-style:scale-100 data-ending-style:opacity-100 sm:max-w-none md:bottom-auto md:top-1/2 md:left-1/2 md:max-w-md md:-translate-x-1/2 md:-translate-y-1/2 md:border">
             <div className="flex flex-col gap-0.5 border-b px-4 pt-4 pb-3 pr-14">
               <DialogTitle className="text-base">Filters</DialogTitle>
               <DialogDescription>
@@ -492,6 +501,7 @@ export default function PropertyExplorer({
               </DialogDescription>
             </div>
             <PropertyFilters
+              showAreas
               className="max-h-none min-h-0 flex-1 overscroll-contain border-0 p-4"
               filters={filters}
               unit={unit}
@@ -508,8 +518,7 @@ export default function PropertyExplorer({
               </Button>
             </div>
           </DialogContent>
-        </Dialog>
-      )}
+      </Dialog>
       {/* The sheet covers this spot while a project is open, and has its own close button. */}
       {savedMode && !listOnly && (mobileList || selectedId == null) && (
         <Button

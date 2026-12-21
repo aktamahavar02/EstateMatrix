@@ -2,6 +2,7 @@ import { TRPCError } from "@trpc/server";
 import z from "zod";
 
 import { protectedProcedure, publicProcedure, router } from "../index";
+import { PROPERTY_TYPES } from "../rera/property-types";
 import { detailDataSchema } from "../rera/detail-schema";
 import { nearbyDataSchema } from "../rera/nearby";
 import { allowPlaceSearch, AREA_KINDS, searchPlaces } from "../rera/places";
@@ -39,6 +40,7 @@ const searchInput = z.object({
   zoom: z.number(),
   compact: z.boolean().optional(),
   criteria: z.object({
+    propertyTypes: z.array(z.enum(PROPERTY_TYPES)).max(PROPERTY_TYPES.length).optional(),
     types: z.array(z.string()).max(10),
     budgetMin: z.number().positive().nullable(),
     budgetMax: z.number().positive().nullable(),
@@ -202,9 +204,9 @@ export const reraRouter = router({
   ),
 
   /** The signed-in user's saved projects, for the Saved tab. */
-  saved: protectedProcedure.query(({ ctx }) =>
-    readSavedProjects(ctx.session.user.id),
-  ),
+  saved: protectedProcedure
+    .input(searchInput.pick({ criteria: true }).optional())
+    .query(({ ctx, input }) => readSavedProjects(ctx.session.user.id, input?.criteria)),
 
   setSaved: protectedProcedure
     .input(projectId.extend({ saved: z.boolean() }))

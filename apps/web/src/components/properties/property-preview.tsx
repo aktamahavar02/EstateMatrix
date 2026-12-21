@@ -1,4 +1,5 @@
 "use client";
+import { PropertyTypeBadges } from "./property-type-badges";
 import { Badge } from "@niveshghar/ui/components/badge";
 import { Button } from "@niveshghar/ui/components/button";
 import {
@@ -19,7 +20,7 @@ import { useEffect, useRef, useState } from "react";
 import { LoadError } from "@/components/load-error";
 import { trpc } from "@/utils/trpc";
 
-import { colorFor, formatAsOf, inrCompact, monthsSince, OVERDUE_AFTER_MONTHS, pricePerArea, soldPercent, AREA_UNIT_INFO } from "./constants";
+import { colorFor, formatAsOf, formatUnitSize, inrCompact, monthsSince, OVERDUE_AFTER_MONTHS, pricePerArea, soldPercent, AREA_UNIT_INFO } from "./constants";
 import { Photo } from "./photo";
 import { photoUrl } from "./photos";
 import CompareButton from "./compare-button";
@@ -142,12 +143,14 @@ export default function PropertyPreview({ id, onClose, takeFocus = false }: { id
           )}
           <CardContent>
             <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5">
+              {!!p.propertyTypes?.length && <Row label="Property"><PropertyTypeBadges project={p} /></Row>}
               <Row label="Type">{p.projectType ?? "Unknown"}</Row>
               <Row label="Cost">
                 {p.costRange[0] === p.costRange[1]
                   ? inrCompact(p.costRange[0])
                   : `${inrCompact(p.costRange[0])} – ${inrCompact(p.costRange[1])}`}
               </Row>
+              <Row label="Unit size">{formatUnitSize(p.areaRange, unit)}</Row>
               <Row label={`Per ${AREA_UNIT_INFO[unit].short}`}>{perArea != null ? `≈ ₹${perArea.toLocaleString("en-IN")}` : "—"}</Row>
               <Row label="Units sold">{inv && sold != null ? `${inv.booked}/${inv.total} (${sold}%)` : "—"}</Row>
               <Row label="Updated on RERA">

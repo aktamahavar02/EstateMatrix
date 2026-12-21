@@ -12,7 +12,8 @@ import { ScrollArea } from "@niveshghar/ui/components/scroll-area";
 import { Separator } from "@niveshghar/ui/components/separator";
 import { Skeleton } from "@niveshghar/ui/components/skeleton";
 import { cn } from "@niveshghar/ui/lib/utils";
-import { GitCompareIcon, SearchIcon, SlidersHorizontalIcon, XIcon } from "lucide-react";
+import { useState } from "react";
+import { ChevronsDownIcon, ChevronsUpIcon, GitCompareIcon, SearchIcon, SlidersHorizontalIcon, XIcon } from "lucide-react";
 
 import { ScrollToTop } from "@/components/scroll-to-top";
 import Link from "next/link";
@@ -22,7 +23,9 @@ import { LoadError } from "@/components/load-error";
 import { type InventoryMap, MAX_COMPARED, PAGE_SIZE, type SortKey } from "./constants";
 import { LoginPrompt } from "./detail-tabs";
 import type { FilterState } from "./filters";
-import ProjectRow from "./project-row";
+import { useCompareList } from "./compare-list";
+import { useResultsView } from "./use-results-view";
+import ProjectRow, { ProjectCard } from "./project-row";
 import PropertyFilters from "./property-filters";
 import SortSelect from "./sort-select";
 import { useAreaUnit } from "./use-area-unit";
@@ -50,6 +53,7 @@ type Props = {
   onClearFilters: () => void;
   /** How many filters are on. */
   activeFilters: number;
+  onOpenFilters: () => void;
   panelOpen: boolean;
   onPanelOpenChange: (open: boolean) => void;
   typeCounts: Map<string, number>;
@@ -87,6 +91,12 @@ export default function PropertySidebar(props: Props) {
   const { loading, error, query, results, matching, total, flaggedCount } = props;
   const left = Math.max(0, matching - results.length);
   const savedMode = props.mode === "saved";
+  const [resultsOnly, setResultsOnly] = useState(false);
+  const compact = !savedMode && resultsOnly;
+  const { view, toggle } = useResultsView();
+  const compared = useCompareList();
+  const grid = view === "grid";
+  const Project = grid ? ProjectCard : ProjectRow;
   const unit = useAreaUnit();
   const searching = props.searchTerm.length > 0;
   const status =
@@ -111,14 +121,14 @@ export default function PropertySidebar(props: Props) {
         props.wide
           ? "flex w-full"
           : cn(
-              "w-96 max-w-[45%] border-r max-md:border-r-0",
+              "w-[38rem] max-w-[45%] border-r max-md:border-r-0",
               props.collapsed ? "md:hidden" : "md:flex",
               props.mobileList ? "max-md:flex" : "max-md:hidden",
             ),
       )}
     >
         <>
-          <div className={cn("flex flex-col gap-3 p-3", props.wide && "gap-4 p-4")}>
+          <div className={cn("flex flex-col gap-3 p-3", props.wide && "gap-4 p-4", compact && "py-1.5")}>
             {/* Shaped like the search page: title, then search and map, then count, compare and sort. Beside the map
                 the column is narrow, so the title is kept for screen readers only. */}
             {savedMode && (
@@ -130,7 +140,7 @@ export default function PropertySidebar(props: Props) {
               </div>
             )}
             {/* On phones the map has its own search bar below it. Saved projects filter here, as you type. */}
-            <div className={cn("flex gap-2", !savedMode && "max-md:hidden")}>
+            <div className={cn("flex gap-2", !savedMode && "max-md:hidden", compact && "hidden")}>
             <form
               className="min-w-0 flex-1"
               onSubmit={(e) => {
@@ -145,7 +155,7 @@ export default function PropertySidebar(props: Props) {
                 <InputGroupInput
                   value={query}
                   onChange={(e) => props.onQueryChange(e.target.value)}
-                  placeholder={savedMode ? "Search saved properties…" : "Search project, promoter, address, RERA no.…"}
+                  placeholder={savedMode ? "Search saved projects, RERA no.…" : "Search project, promoter, address, RERA no.…"}
                   autoComplete="off"
                   spellCheck={false}
                   aria-label="Search projects"
@@ -163,8 +173,8 @@ export default function PropertySidebar(props: Props) {
             {savedMode && props.action}
             </div>
 
-            <div className="flex items-center gap-2">
-              {!savedMode && (
+            <div className="flex flex-wrap items-center gap-2">
+              {!savedMode && !compact && (
                 <Button
                   variant="outline"
                   className="max-md:hidden"
@@ -177,29 +187,52 @@ export default function PropertySidebar(props: Props) {
                 </Button>
               )}
               {savedMode && (
-                <p role="status" className="min-w-0 flex-1 text-sm text-muted-foreground">
+                <p role="status" className="min-w-0 flex-1 basis-24 text-sm text-muted-foreground">
                   {status}
                 </p>
               )}
-              {/* `matching`, not `total`: the ids come from the list as the search box narrows it. */}
-              {savedMode && matching >= 2 && (
+              {savedMode && !props.needsLogin && (
+                <Button variant="outline" aria-haspopup="dialog" onClick={props.onOpenFilters}>
+                  <SlidersHorizontalIcon data-icon="inline-start" />
+                  Filters
+                  {props.activeFilters > 0 && <Badge>{props.activeFilters}</Badge>}
+                </Button>
+              )}
+              {savedMode && compared.length >= 2 && (
                 <Button
                   variant="outline"
                   nativeButton={false}
                   className="shrink-0"
-                  render={<Link href={`/compare?ids=${results.slice(0, MAX_COMPARED).map((p) => p.id).join(",")}`} />}
+                  render={<Link href={`/compare?ids=${compared.join(",")}`} />}
                 >
                   <GitCompareIcon data-icon="inline-start" />
-                  {matching > MAX_COMPARED ? `Compare first ${MAX_COMPARED}` : "Compare"}
+                  Compare ({compared.length})
                 </Button>
               )}
-              <div className={savedMode ? "w-40 shrink-0" : "min-w-0 flex-1"}>
-                <SortSelect value={props.sort} searching={searching} onChange={props.onSortChange} />
-              </div>
+              {!props.needsLogin && toggle}
+              {!compact && (
+                <div className={savedMode ? "w-40 shrink-0" : "min-w-36 flex-1"}>
+                  <SortSelect saved={savedMode} value={props.sort} searching={searching} onChange={props.onSortChange} />
+                </div>
+              )}
+              {!savedMode && (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="ml-auto"
+                  aria-label={compact ? "Expand filters" : "Collapse filters"}
+                  title={compact ? "Expand filters" : "Collapse filters"}
+                  aria-expanded={!compact}
+                  onClick={() => setResultsOnly(!compact)}
+                >
+                  {compact ? <ChevronsDownIcon /> : <ChevronsUpIcon />}
+                </Button>
+              )}
             </div>
 
-            {!savedMode && props.panelOpen && (
+            {!savedMode && !compact && props.panelOpen && (
               <PropertyFilters
+                showAreas
                 // Phones open the filters as a sheet from the bottom bar instead (property-explorer.tsx).
                 className="max-md:hidden"
                 filters={props.filters}
@@ -211,8 +244,8 @@ export default function PropertySidebar(props: Props) {
               />
             )}
 
-            {!savedMode && <p className="text-xs text-muted-foreground">{status}</p>}
-            {!savedMode && !loading && !error && props.hiddenByFilters > 0 && (
+            {!savedMode && !compact && <p className="text-xs text-muted-foreground">{status}</p>}
+            {!compact && !loading && !error && props.hiddenByFilters > 0 && (
               <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
                 {props.hiddenByFilters.toLocaleString("en-IN")} hidden by filters
                 <Button variant="link" size="xs" className="h-auto p-0" onClick={props.onClearFilters}>
@@ -251,21 +284,29 @@ export default function PropertySidebar(props: Props) {
                     {savedMode
                       ? total === 0
                         ? "Search for a project and press Save."
-                        : "Try a different search."
+                        : "Try a different search or clear active filters."
                       : searching && [...props.searchTerm.replace(/[^\p{L}\p{N}]/gu, "")].length < 2
                         ? "Use at least two letters: a locality, project, promoter or RERA number."
                         : searching && total === 0
                           ? "Try fewer words, a locality name, a promoter name or a RERA number."
                           : total > 0
-                            ? "Every match is hidden by the filters. Use Clear filters above."
+                            ? compact ? "Expand filters to change or clear the active filters." : "Every match is hidden by the filters. Use Clear filters above."
                             : "Nothing here yet. Move the map or search for a place."}
                   </EmptyDescription>
                 </EmptyHeader>
               </Empty>
             ) : (
-              <ul className={"flex flex-col max-md:pb-20"}>
+              <ul
+                className={cn(
+                  "max-md:pb-20",
+                  grid ? "grid gap-3 p-3" : "flex flex-col",
+                  grid && (props.wide
+                    ? "grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))]"
+                    : "grid-cols-[repeat(auto-fill,minmax(min(100%,15rem),1fr))]"),
+                )}
+              >
                 {results.map((p) => (
-                  <ProjectRow
+                  <Project
                     key={p.id}
                     p={p}
                     inventory={props.inventory[p.id]}
@@ -274,7 +315,7 @@ export default function PropertySidebar(props: Props) {
                   />
                 ))}
                 {left > 0 && (
-                  <li className="p-3">
+                  <li className="col-span-full p-3">
                     <Button variant="outline" size="sm" className="w-full" disabled={props.loadingMore} onClick={props.onShowMore}>
                       {props.loadingMore ? "Loading…" : `Show ${Math.min(PAGE_SIZE, left)} more · ${left.toLocaleString("en-IN")} left`}
                     </Button>

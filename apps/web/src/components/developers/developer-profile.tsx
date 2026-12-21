@@ -15,10 +15,12 @@ import { useState } from "react";
 
 import { boundsOf, fitView } from "@/components/map/geo";
 import MapCanvas from "@/components/map/map-canvas";
-import { colorFor } from "@/components/properties/constants";
+import { useResultsView } from "@/components/properties/use-results-view";
+import SortSelect from "@/components/properties/sort-select";
+import { colorFor, sortProperties, type SortKey } from "@/components/properties/constants";
 import { fmtDate } from "@/components/properties/detail";
 import { DeclaredFacts, PreviousProjectLine } from "@/components/properties/detail-tabs";
-import ProjectRow from "@/components/properties/project-row";
+import ProjectRow, { ProjectCard } from "@/components/properties/project-row";
 import { ScrollToTop } from "@/components/scroll-to-top";
 import { trpc } from "@/utils/trpc";
 
@@ -42,6 +44,9 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
  * visit should not cost a Google map load.
  */
 export default function DeveloperProfile({ id }: { id: number }) {
+  const [sort, setSort] = useState<SortKey>("relevance");
+  const { view, toggle } = useResultsView();
+  const Project = view === "grid" ? ProjectCard : ProjectRow;
   const router = useRouter();
   const back = useBack("/developers");
   const [allPrevious, setAllPrevious] = useState(false);
@@ -139,12 +144,18 @@ export default function DeveloperProfile({ id }: { id: number }) {
             <h2 id="projects" className="text-sm font-medium">
               Projects on GujRERA · {d.projects.length}
             </h2>
+            {d.projects.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
+                {toggle}
+                <div className="w-48"><SortSelect value={sort} searching={false} onChange={setSort} /></div>
+              </div>
+            )}
             {d.projects.length === 0 ? (
               <p className="text-sm text-muted-foreground">No projects linked yet.</p>
             ) : (
-              <ul className="flex flex-col border border-b-0">
-                {d.projects.map((p) => (
-                  <ProjectRow key={p.id} p={p} inventory={d.inventory[p.id]} />
+              <ul className={view === "grid" ? "grid grid-cols-1 gap-3 sm:grid-cols-2" : "flex flex-col border border-b-0"}>
+                {sortProperties(d.projects, sort, d.inventory).map((p) => (
+                  <Project key={p.id} p={p} inventory={d.inventory[p.id]} />
                 ))}
               </ul>
             )}

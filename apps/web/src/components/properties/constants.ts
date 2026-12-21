@@ -1,5 +1,5 @@
 import type { AreaUnit } from "@niveshghar/api/preferences";
-import { AREA_UNIT_INFO, pricePerSqft, soldPercent, startingCost, TYPE_COLORS } from "@niveshghar/api/rera/format";
+import { AREA_UNIT_INFO, formatArea, pricePerSqft, soldPercent, startingCost, TYPE_COLORS } from "@niveshghar/api/rera/format";
 import { OTHER_TYPE } from "@niveshghar/api/rera/types";
 
 import type { Inventory, Property } from "./types";
@@ -23,6 +23,11 @@ export {
   TYPE_COLORS,
   TYPE_ORDER,
 } from "@niveshghar/api/rera/format";
+
+export function formatUnitSize([low, high]: Property["areaRange"], unit: AreaUnit) {
+  if (low == null || high == null || low === high) return formatArea(low ?? high, unit);
+  return `${formatArea(low, unit, false)} – ${formatArea(high, unit)}`;
+}
 
 export const typeKey = (p: Property) =>
   p.projectType && TYPE_COLORS[p.projectType] ? p.projectType : OTHER_TYPE;
