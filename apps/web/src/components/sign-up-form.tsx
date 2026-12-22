@@ -1,3 +1,4 @@
+import { Progress, ProgressLabel } from "@niveshghar/ui/components/progress";
 import { Button } from "@niveshghar/ui/components/button";
 import { Input } from "@niveshghar/ui/components/input";
 import { Label } from "@niveshghar/ui/components/label";
@@ -10,6 +11,12 @@ import { authClient } from "@/lib/auth-client";
 import { afterLogin } from "@/lib/login-redirect";
 
 import Loader from "./loader";
+
+const signUpSchema = z.object({
+  name: z.string().trim().min(2, "Name must be at least 2 characters"),
+  email: z.email("Invalid email address"),
+  password: z.string().min(8, "Password must be at least 8 characters"),
+});
 
 export default function SignUpForm({ onSwitchToSignIn }: { onSwitchToSignIn: () => void }) {
   const router = useRouter();
@@ -40,11 +47,7 @@ export default function SignUpForm({ onSwitchToSignIn }: { onSwitchToSignIn: () 
       );
     },
     validators: {
-      onSubmit: z.object({
-        name: z.string().trim().min(2, "Name must be at least 2 characters"),
-        email: z.email("Invalid email address"),
-        password: z.string().min(8, "Password must be at least 8 characters"),
-      }),
+      onSubmit: signUpSchema,
     },
   });
 
@@ -64,6 +67,19 @@ export default function SignUpForm({ onSwitchToSignIn }: { onSwitchToSignIn: () 
         }}
         className="space-y-4"
       >
+        <form.Subscribe selector={({ values }) => values}>
+          {(values) => {
+            const fields = Object.entries(signUpSchema.shape);
+            const complete = fields.filter(([key, schema]) =>
+              schema.safeParse(values[key as keyof typeof values]).success
+            ).length;
+            return (
+              <Progress value={complete} max={fields.length} className="gap-1">
+                <ProgressLabel>{complete} of {fields.length} fields complete</ProgressLabel>
+              </Progress>
+            );
+          }}
+        </form.Subscribe>
         <div>
           <form.Field name="name">
             {(field) => (

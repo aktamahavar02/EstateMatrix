@@ -1,4 +1,6 @@
 "use client";
+import { DetailBreadcrumb } from "../detail-breadcrumb";
+import { Spinner } from "@niveshghar/ui/components/spinner";
 import { Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious, type CarouselApi } from "@niveshghar/ui/components/carousel";
 import { PropertyTypeBadges } from "./property-type-badges";
 import { Badge } from "@niveshghar/ui/components/badge";
@@ -42,7 +44,6 @@ import {
   ExpandIcon,
   MapPinIcon,
   NavigationIcon,
-  Loader2Icon,
 } from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
@@ -575,7 +576,7 @@ function RegNumber({ regNo }: { regNo: string }) {
 const TABS = ["summary", "brochure", "progress", "cost", "promoters", "track", "papers", "documents"];
 
 function Loaded({ basic, initialTab }: { basic: ProjectBasic; initialTab: string | null }) {
-  const back = useBack("/search");
+  const back = useBack("/projects");
   const p = basic.project;
   useEffect(() => rememberProject(p.id), [p.id]);
   const color = colorFor(p.projectType);
@@ -625,16 +626,19 @@ function Loaded({ basic, initialTab }: { basic: ProjectBasic; initialTab: string
   const loc = hasLocation(p) && !basic.badCoordinates ? p : null;
   return (
     <div className="flex w-full flex-col gap-4 p-4">
-      <Button
-        variant="ghost"
-        size="sm"
-        className="self-start max-md:h-10"
-        // Opened directly (a shared link) there is nothing in the app to go back to.
-        onClick={back}
-      >
-        <ArrowLeftIcon data-icon="inline-start" />
-        Back
-      </Button>
+      <div className="flex items-center gap-3">
+        <Button
+          variant="ghost"
+          size="sm"
+          className="self-start max-md:h-10"
+          // Opened directly (a shared link) there is nothing in the app to go back to.
+          onClick={back}
+        >
+          <ArrowLeftIcon data-icon="inline-start" />
+          Back
+        </Button>
+        <DetailBreadcrumb section="Projects" name={p.name} />
+      </div>
 
       <header className="flex flex-wrap items-start justify-between gap-3 max-md:flex-col max-md:items-stretch">
         <div className="flex min-w-0 flex-col gap-2">
@@ -678,7 +682,7 @@ function Loaded({ basic, initialTab }: { basic: ProjectBasic; initialTab: string
         >
           {refreshing ? (
             <>
-              <Loader2Icon className="size-3 animate-spin" />
+              <Spinner className="size-3" />
               {slow
                 ? "Fetching latest from GujRERA… Large projects can take a minute or two."
                 : "Fetching latest from GujRERA…"}
@@ -873,7 +877,7 @@ export default function ProjectDetails({ id, tab = null }: { id: number; tab?: s
           </EmptyDescription>
         </EmptyHeader>
         <EmptyContent>
-          <Button nativeButton={false} render={<Link href="/search" />}>
+          <Button nativeButton={false} render={<Link href="/projects" />}>
             Back to search
           </Button>
         </EmptyContent>

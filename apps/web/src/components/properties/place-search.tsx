@@ -1,4 +1,5 @@
 "use client";
+import { Spinner } from "@niveshghar/ui/components/spinner";
 import type { PlaceSuggestion } from "@niveshghar/api/rera/types";
 import { Button } from "@niveshghar/ui/components/button";
 import {
@@ -9,7 +10,7 @@ import {
   Combobox, ComboboxContent, ComboboxInput, ComboboxItem, ComboboxList,
 } from "@niveshghar/ui/components/combobox";
 import { useQuery } from "@tanstack/react-query";
-import { Loader2Icon, LocateFixedIcon, MapPinIcon, XIcon } from "lucide-react";
+import { LocateFixedIcon, MapPinIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
 import { queryClient, trpc } from "@/utils/trpc";
@@ -96,7 +97,7 @@ export default function PlaceSearch({ onPick, onClear }: { onPick: (place: Place
             }}
             placeholder="Go to a place, e.g. Bopal…" spellCheck={false} aria-label="Go to a place in Gujarat">
             <InputGroupAddon>
-              {suggestions.isFetching ? <Loader2Icon className="animate-spin" /> : <MapPinIcon />}
+              {suggestions.isFetching ? <Spinner /> : <MapPinIcon />}
             </InputGroupAddon>
             {text && <InputGroupAddon align="inline-end">
               <InputGroupButton size="icon-xs" aria-label="Clear place" onClick={clear}><XIcon /></InputGroupButton>
@@ -134,7 +135,7 @@ export default function PlaceSearch({ onPick, onClear }: { onPick: (place: Place
         disabled={locating}
         onClick={locate}
       >
-        {locating ? <Loader2Icon className="animate-spin" /> : <LocateFixedIcon />}
+        {locating ? <Spinner /> : <LocateFixedIcon />}
       </Button>
     </div>
   );

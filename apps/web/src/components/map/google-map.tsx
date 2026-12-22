@@ -387,6 +387,12 @@ export default function GoogleMap(props: MapCanvasProps) {
           instance.data.addListener("click", (e: google.maps.Data.MouseEvent) => {
             if (!isStation(e)) latest.current.onMarkerClick?.(targetOf(e));
           }),
+          instance.data.addListener("rightclick", (e: google.maps.Data.MouseEvent) => {
+            const dom = e.domEvent;
+            if (isStation(e) || !("clientX" in dom) || !latest.current.onMarkerContextMenu) return;
+            dom.preventDefault();
+            latest.current.onMarkerContextMenu(targetOf(e), dom.clientX, dom.clientY);
+          }),
           // The Data layer has no mousemove, so the hover card stays where the pointer came in.
           instance.data.addListener("mouseover", (e: google.maps.Data.MouseEvent) => {
             const dom = e.domEvent;

@@ -95,7 +95,7 @@ const CITIES: { name: string; projects: string }[] = [
 ];
 
 const WAYS: { href: Route; icon: typeof MapIcon; name: string; text: string }[] = [
-  { href: "/map", icon: MapIcon, name: "Projects on the map", text: "Every located project in Gujarat, by area. Filter by budget, size and possession year." },
+  { href: "/search", icon: MapIcon, name: "Projects on the map", text: "Every located project in Gujarat, by area. Filter by budget, size and possession year." },
   { href: "/compare", icon: GitCompareIcon, name: "Compare projects", text: `Put up to ${MAX_COMPARED} projects side by side: price, bookings, progress and deadline.` },
   { href: "/developers", icon: Building2Icon, name: "Builder records", text: "All projects of a builder in one place, with how many were extended or ran late." },
   { href: "/saved", icon: BookmarkIcon, name: "Saved projects", text: "Keep a shortlist and come back to it. Needs a free login." },
@@ -116,7 +116,7 @@ function ProjectSearch({ id, map = true, large = false }: { id: string; map?: bo
   const height = large ? "h-14 md:h-16" : "h-12";
   return (
     // A plain GET form, so it works before any script loads.
-    <form action="/search" role="search" className="flex flex-col gap-2">
+    <form action="/projects" role="search" className="flex flex-col gap-2">
       <label htmlFor={id} className="text-sm font-medium">
         Project name, area, builder or RERA number
       </label>
@@ -141,7 +141,7 @@ function ProjectSearch({ id, map = true, large = false }: { id: string; map?: bo
           Check project
         </Button>
         {map && (
-          <Button variant="outline" size="lg" className={cn(height, "px-6 max-md:flex-1", large && "text-base")} nativeButton={false} render={<Link href="/map" />}>
+          <Button variant="outline" size="lg" className={cn(height, "px-6 max-md:flex-1", large && "text-base")} nativeButton={false} render={<Link href="/search" />}>
             <MapIcon data-icon="inline-start" />
             See the map
           </Button>
@@ -306,7 +306,7 @@ export default function Landing() {
                       variant="outline"
                       className="h-9 gap-2 px-3 text-sm max-md:h-11"
                       nativeButton={false}
-                      render={<Link href={`/search?q=${encodeURIComponent(c.name)}`} />}
+                      render={<Link href={`/projects?q=${encodeURIComponent(c.name)}`} />}
                     >
                       {c.name}
                       <span className="text-xs font-normal text-muted-foreground tabular-nums">{c.projects}</span>

@@ -1,4 +1,5 @@
 "use client";
+import { Spinner } from "@niveshghar/ui/components/spinner";
 import {
   fetchNearby,
   NEARBY_CATEGORIES,
@@ -10,7 +11,7 @@ import { Button } from "@niveshghar/ui/components/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@niveshghar/ui/components/card";
 import { Skeleton } from "@niveshghar/ui/components/skeleton";
 import { useQuery } from "@tanstack/react-query";
-import { Loader2Icon, LogInIcon } from "lucide-react";
+import { LogInIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
@@ -116,7 +117,7 @@ export default function NearbyCard({ id, point }: { id: number; point: { lat: nu
             <Rows data={data} />
             {refresh.isFetching && (
               <p role="status" className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
-                <Loader2Icon className="size-3 animate-spin" />
+                <Spinner className="size-3" />
                 Updating…
               </p>
             )}
@@ -130,7 +131,7 @@ export default function NearbyCard({ id, point }: { id: number; point: { lat: nu
         ) : refresh.isFetching ? (
           <div role="status" aria-live="polite" className="flex flex-col gap-3">
             <p className="flex items-center gap-2 text-sm text-muted-foreground">
-              <Loader2Icon className="size-4 animate-spin" />
+              <Spinner className="size-4" />
               Looking up what is nearby. This can take up to a minute.
             </p>
             <Skeleton className="h-4 w-2/3" />

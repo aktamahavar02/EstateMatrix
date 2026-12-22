@@ -1,11 +1,12 @@
 "use client";
+import { Spinner } from "@niveshghar/ui/components/spinner";
 import { Button } from "@niveshghar/ui/components/button";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@niveshghar/ui/components/sheet";
 import { Command, CommandInput, CommandList, CommandGroup, CommandItem } from "@niveshghar/ui/components/command";
 import { Skeleton } from "@niveshghar/ui/components/skeleton";
 import { cn } from "@niveshghar/ui/lib/utils";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeftIcon, ClockIcon, Loader2Icon, LocateFixedIcon, MapPinIcon, SearchIcon, XIcon } from "lucide-react";
+import { ArrowLeftIcon, ClockIcon, LocateFixedIcon, MapPinIcon, SearchIcon, XIcon } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { z } from "zod";
 
@@ -157,7 +158,7 @@ function SearchSheet({ initial, onClose, onPlace, onProject, onSubmit }: Actions
               <div className="pt-1">
                 <Row onClick={locate}>
                   {locating ? (
-                    <Loader2Icon className="size-4 shrink-0 animate-spin" aria-hidden />
+                    <Spinner className="size-4 shrink-0" aria-hidden />
                   ) : (
                     <LocateFixedIcon className="size-4 shrink-0 text-primary" aria-hidden />
                   )}

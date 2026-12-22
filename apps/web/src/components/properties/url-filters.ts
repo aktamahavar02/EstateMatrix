@@ -22,8 +22,10 @@ const range = (s: string | null) => {
 };
 const rangeText = (min: number | null, max: number | null) => (min == null && max == null ? null : `${min ?? ""}-${max ?? ""}`);
 
-export function readUrlFilters(remembered: { filters: FilterState; sort: SortKey }): { filters: FilterState; sort: SortKey } {
-  const p = new URLSearchParams(window.location.search);
+export function readUrlFilters(
+  remembered: { filters: FilterState; sort: SortKey },
+  p: Pick<URLSearchParams, "get" | "has">,
+): { filters: FilterState; sort: SortKey } {
   if (!KEYS.some((k) => p.has(k))) return remembered;
   const properties = (p.get("property") ?? "").split(",").map((t) => t === "bungalow" ? "villa" : t);
   const budget = range(p.get("budget"));

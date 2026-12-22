@@ -1,4 +1,5 @@
 "use client";
+import { DetailBreadcrumb } from "../detail-breadcrumb";
 import { Badge } from "@niveshghar/ui/components/badge";
 import { Button } from "@niveshghar/ui/components/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@niveshghar/ui/components/card";
@@ -99,15 +100,18 @@ export default function DeveloperProfile({ id }: { id: number }) {
   return (
     <div className="h-full overflow-y-auto">
       <div className="flex w-full flex-col gap-4 p-4 max-md:pb-8">
-        <Button
-          variant="ghost"
-          size="sm"
-          className="self-start max-md:h-10"
-          onClick={back}
-        >
-          <ArrowLeftIcon data-icon="inline-start" />
-          Back
-        </Button>
+        <div className="flex items-center gap-3">
+          <Button
+            variant="ghost"
+            size="sm"
+            className="self-start max-md:h-10"
+            onClick={back}
+          >
+            <ArrowLeftIcon data-icon="inline-start" />
+            Back
+          </Button>
+          <DetailBreadcrumb section="Developers" name={d.name} />
+        </div>
 
         <header className="flex flex-col gap-2">
           <h1 className="text-2xl font-semibold break-words max-md:text-xl">{d.name}</h1>

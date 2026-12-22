@@ -52,12 +52,12 @@ This is the baseline audit and proposed implementation order. The numbered items
 | 29 | Command for global keyboard search across projects, developers and locations | Pending |
 | 30 | Kbd for shortcut hints | Pending |
 | 31 | Hover Card for developer information | Pending |
-| 32 | Breadcrumb for project and developer navigation | Pending |
-| 33 | Context Menu for project and marker actions | Pending |
+| 32 | Breadcrumb for project and developer navigation | Done |
+| 33 | Context Menu for project and marker actions | Done |
 | 34 | Calendar for scheduling visits | Pending |
-| 35 | Progress for form completion and loading | Pending |
-| 36 | Button Group for map actions | Pending |
-| 37 | Spinner for loading indicators | Pending |
+| 35 | Progress for form completion and loading | Done |
+| 36 | Button Group for map actions | Done |
+| 37 | Spinner for loading indicators | Done |
 
 ## 5. Keep custom
 

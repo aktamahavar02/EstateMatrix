@@ -1,8 +1,9 @@
-import HomeListLoader from "@/components/properties/home-list-loader";
+import { Suspense } from "react";
+import Loader from "@/components/loader";
+import MapSearch from "@/components/properties/map-search";
 
-export const metadata = { title: "Search Gujarat RERA projects", alternates: { canonical: "/search" } };
+export const metadata = { title: "Search projects on the map", alternates: { canonical: "/search" } };
 
-export default async function Search({ searchParams }: { searchParams: Promise<{ q?: string | string[] }> }) {
-  const { q } = await searchParams;
-  return <HomeListLoader q={typeof q === "string" ? q.trim().slice(0, 100) : ""} />;
+export default function SearchPage() {
+  return <Suspense fallback={<Loader />}><MapSearch /></Suspense>;
 }

@@ -20,7 +20,7 @@ export function ResultNavigation({ scope, length, more, load, busy }: {
     const save = (e: MouseEvent) => {
       if (e.ctrlKey || e.shiftKey || e.metaKey || !(e.target instanceof Element)) return;
       const link = e.target.closest('a[href^="/projects/"]');
-      if (!link || (box.contains(link) && location.pathname === "/map")) return;
+      if (!link || (box.contains(link) && location.pathname === "/search")) return;
       try {
         sessionStorage.setItem(key, JSON.stringify({ top: box.scrollTop, length: Number(anchor.current?.dataset.length), at: Date.now() }));
       } catch { /* Optional session history. */ }

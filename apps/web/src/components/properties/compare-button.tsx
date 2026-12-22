@@ -7,8 +7,7 @@ import { toast } from "sonner";
 import { setCompareList, useCompareList } from "./compare-list";
 import { MAX_COMPARED } from "./constants";
 
-/** Adds a project to the comparison, or takes it out. Works without logging in. */
-export default function CompareButton({ projectId, className, compact }: { projectId: number; className?: string; compact?: boolean }) {
+export function useCompareAction(projectId: number) {
   const router = useRouter();
   const list = useCompareList();
   const added = list.includes(projectId);
@@ -34,6 +33,12 @@ export default function CompareButton({ projectId, className, compact }: { proje
   };
 
   const label = added ? "Remove from compare" : "Add to compare";
+  return { added, toggle, label };
+}
+
+/** Adds a project to the comparison, or takes it out. Works without logging in. */
+export default function CompareButton({ projectId, className, compact }: { projectId: number; className?: string; compact?: boolean }) {
+  const { added, toggle, label } = useCompareAction(projectId);
   return (
     <Button
       variant={added ? "secondary" : "outline"}

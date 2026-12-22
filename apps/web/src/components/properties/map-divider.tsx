@@ -1,47 +1,51 @@
 "use client";
 
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup, usePanelRef } from "@niveshghar/ui/components/resizable";
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 
-export default function MapSplit({ sidebar, children, hidden, width, onWidth }: {
-  sidebar: ReactNode;
+export default function MapSplit({ left, right, children, width, onWidth }: {
+  left?: ReactNode;
+  right?: ReactNode;
   children: ReactNode;
-  hidden: boolean;
   width: number;
   onWidth: (value: number) => void;
 }) {
-  const panel = usePanelRef();
-  const container = useRef<HTMLDivElement>(null);
-  const [pixels, setPixels] = useState(0);
-  useLayoutEffect(() => {
-    const observer = new ResizeObserver(([entry]) => {
-      if (entry) setPixels(entry.contentRect.width);
-    });
-    observer.observe(container.current!);
-    return () => observer.disconnect();
-  }, []);
+  const leftPanel = usePanelRef();
+  const rightPanel = usePanelRef();
+  const both = !!left && !!right;
+  const defaultWidth = both ? 30 : 42;
+  const handleClass = "w-2 bg-muted hover:bg-accent [&>div]:h-12 [&>div]:bg-muted-foreground/50";
+  const hint = "Drag or use arrow keys to resize. Double-click to reset.";
 
-  // Only change the visual split when hiding the sidebar. Preserve the panel sizes for restore.
   return (
-    <div className="min-w-0 flex-1" ref={container}>
+    <div className="min-w-0 flex-1">
       <ResizablePanelGroup orientation="horizontal"
-        className={hidden ? "[&>#results]:grow-0! [&>#map]:grow!" : undefined}
         onLayoutChanged={(layout, meta) => {
-          if (meta.isUserInteraction && !hidden && layout.results) onWidth(Math.round(layout.results));
+          const size = layout.right ?? layout.left;
+          if (meta.isUserInteraction && !both && size) onWidth(Math.round(size));
         }}
       >
-        <ResizablePanel id="results" panelRef={panel} defaultSize={`${width}%`}
-          minSize={pixels && pixels < 1152 ? "18rem" : "25%"}
-          maxSize="65%" className="overflow-hidden">
-          {sidebar}
-        </ResizablePanel>
-        <ResizableHandle withHandle disabled={hidden} disableDoubleClick
-          className={hidden ? "hidden" : "w-2 bg-muted hover:bg-accent [&>div]:h-12 [&>div]:bg-muted-foreground/50"}
-          aria-label="Resize project sidebar" title="Drag or use arrow keys to resize. Double-click to reset."
-          onDoubleClick={() => { panel.current?.resize("42%"); onWidth(42); }} />
-        <ResizablePanel id="map" minSize={pixels && pixels < 620 ? "40%" : "19rem"} className="flex">
+        {left && (
+          <ResizablePanel id="left" panelRef={leftPanel} defaultSize={both ? "30%" : `${width}%`}
+            minSize="18rem" maxSize="65%" className="overflow-hidden">
+            {left}
+          </ResizablePanel>
+        )}
+        {left && <ResizableHandle withHandle disableDoubleClick className={handleClass}
+          aria-label="Resize left sidebar" title={hint}
+          onDoubleClick={() => { leftPanel.current?.resize(`${defaultWidth}%`); if (!both) onWidth(defaultWidth); }} />}
+        <ResizablePanel id="map" minSize={both ? "18rem" : "35%"} className="flex">
           {children}
         </ResizablePanel>
+        {right && <ResizableHandle withHandle disableDoubleClick className={handleClass}
+          aria-label="Resize results" title={hint}
+          onDoubleClick={() => { rightPanel.current?.resize(`${defaultWidth}%`); if (!both) onWidth(defaultWidth); }} />}
+        {right && (
+          <ResizablePanel id="right" panelRef={rightPanel} defaultSize={both ? "30%" : `${width}%`}
+            minSize="18rem" maxSize="65%" className="overflow-hidden">
+            {right}
+          </ResizablePanel>
+        )}
       </ResizablePanelGroup>
     </div>
   );

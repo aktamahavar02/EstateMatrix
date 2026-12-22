@@ -18,7 +18,7 @@ export default function NotFound() {
         <Button nativeButton={false} render={<Link href="/" />}>
           Go home
         </Button>
-        <Button variant="outline" nativeButton={false} render={<Link href="/map" />}>
+        <Button variant="outline" nativeButton={false} render={<Link href="/search" />}>
           <MapIcon data-icon="inline-start" />
           Open map
         </Button>

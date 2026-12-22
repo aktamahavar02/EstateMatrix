@@ -1,4 +1,5 @@
 "use client";
+import { Spinner } from "@niveshghar/ui/components/spinner";
 import { MetricBar } from "@/components/metric-bar";
 import type { DeveloperSort, DeveloperSummary } from "@niveshghar/api/developer/types";
 import { Badge } from "@niveshghar/ui/components/badge";
@@ -17,7 +18,7 @@ import {
 import { Skeleton } from "@niveshghar/ui/components/skeleton";
 import { cn } from "@niveshghar/ui/lib/utils";
 import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
-import { GitCompareIcon, Loader2Icon, SearchIcon, XIcon } from "lucide-react";
+import { GitCompareIcon, SearchIcon, XIcon } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
@@ -190,7 +191,7 @@ export default function DevelopersList({ initial }: { initial: DevelopersListSta
         </div>
 
         <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-          {updating && <Loader2Icon className="size-3.5 animate-spin" aria-hidden />}
+          {updating && <Spinner className="size-3.5" aria-hidden />}
           {list.error
             ? `Failed to load developers: ${list.error.message}`
             : list.isPending

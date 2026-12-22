@@ -69,11 +69,10 @@ const STATION_COLOR = "#374151";
 /** Stations are noise when the whole state is in view. */
 const STATION_ZOOM = 12;
 
-function readLayers(): Set<LayerKey> {
+function readLayers(linked: string | null): Set<LayerKey> {
   const on = new Set<LayerKey>();
   try {
     // A link naming layers wins over the ones remembered in this browser.
-    const linked = new URLSearchParams(window.location.search).get("layers");
     const saved = (linked != null ? linked.split(",") : JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "[]")) as unknown;
     const known = new Set<unknown>(LAYERS.map((l) => l.key));
     if (Array.isArray(saved)) for (const k of saved) if (k !== "outlines" && known.has(k)) on.add(k as LayerKey);
@@ -97,9 +96,10 @@ async function getJson<T>(url: string): Promise<T> {
  * Industrial land, landfills and power lines are not layers: the OpenStreetMap base map already draws them.
  */
 export function useMapLayers(zoom: number, bounds: Bounds | null, criteria: ProjectCriteria, browsing: boolean) {
-  const [on, setOn] = useState(readLayers);
+  const params = useSearchParams();
+  const [on, setOn] = useState(() => readLayers(params.get("layers")));
   // The layers in the URL too; again after a search, which replaces the URL.
-  const q = useSearchParams().get("q");
+  const q = params.get("q");
   useEffect(() => {
     replaceParams({ layers: [...on].filter((k) => k !== "outlines").join(",") });
   }, [on, q]);

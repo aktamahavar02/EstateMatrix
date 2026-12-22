@@ -11,7 +11,7 @@ import UserMenu from "@/components/user-menu";
 
 const NAV: { href: Route; label: string; wide?: boolean }[] = [
   { href: "/search", label: "Search" },
-  { href: "/map", label: "Map" },
+  { href: "/projects", label: "Projects" },
   { href: "/developers", label: "Developers", wide: true },
   { href: "/compare", label: "Compare", wide: true },
 ];

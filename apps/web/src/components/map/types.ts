@@ -85,6 +85,7 @@ export type MapCanvasProps = {
   onViewChange?: (view: SettledView) => void;
   /** Real moves only, not the first report, which is just the starting position. */
   onMoved?: (view: SettledView) => void;
+  onMarkerContextMenu?: (id: string, x: number, y: number) => void;
   onMarkerClick?: (id: string) => void;
   /** `point` is in pixels from the map's top-left corner. Null `id` when the pointer leaves. */
   onMarkerHover?: (id: string | null, point: { x: number; y: number } | null) => void;

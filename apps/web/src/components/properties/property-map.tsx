@@ -14,6 +14,7 @@ import { colorFor, hasLocation, type InventoryMap, inrCompact, PIN_ZOOM, pricePe
 import type { MapView } from "./map-state";
 import type { Place } from "./place-search";
 import { NearbyKey, nearbyMarkers } from "./nearby-markers";
+import { MarkerMenu } from "./project-menu";
 import { MapLayersPanel, useMapLayers } from "./map-layers";
 import { MY_LOCATION_ID } from "./use-my-location";
 import { useAreaUnit } from "./use-area-unit";
@@ -196,6 +197,7 @@ export default function PropertyMap({
   const [start] = useState(savedView);
   const unit = useAreaUnit();
   const [camera, setCamera] = useState<MapCamera | null>(null);
+  const [menu, setMenu] = useState<{ project: MapPick; x: number; y: number } | null>(null);
   const [hover, setHover] = useState<Hover | null>(null);
   const [view, setView] = useState<{ zoom: number; bounds: Bounds | null }>({
     zoom: start?.zoom ?? DEFAULT_ZOOM,
@@ -297,6 +299,13 @@ export default function PropertyMap({
         onReady={setCamera}
         onViewChange={report}
         onMoved={({ center, zoom }) => onMoved({ lat: center.lat, lng: center.lng, zoom })}
+        onMarkerContextMenu={(id, x, y) => {
+          const single = singles.get(id);
+          const project = byId.get(id) ?? (single && { id: Number(id), lat: single.lat, lng: single.lng });
+          if (!project) return;
+          setHover(null);
+          setMenu({ project, x, y });
+        }}
         onMarkerClick={(id) => {
           const cell = layers.price.cellBounds.get(id);
           if (cell) {
@@ -318,6 +327,10 @@ export default function PropertyMap({
           setHover(p && point ? { p, x: point.x, y: point.y } : null);
         }}
       />
+      {menu && (
+        <MarkerMenu id={menu.project.id} x={menu.x} y={menu.y}
+          preview={() => onSelect(menu.project)} close={() => setMenu(null)} />
+      )}
       <FitOnce camera={camera} fitKey={fitKey} area={fitTo} restored={!!start} savedView={savedView} />
       <GlideToFocus camera={camera} focus={focus} />
       {/*

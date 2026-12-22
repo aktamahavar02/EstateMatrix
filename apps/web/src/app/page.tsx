@@ -22,7 +22,7 @@ const STRUCTURED_DATA = {
       inLanguage: "en-IN",
       potentialAction: {
         "@type": "SearchAction",
-        target: { "@type": "EntryPoint", urlTemplate: `${SITE_URL}/search?q={search_term_string}` },
+        target: { "@type": "EntryPoint", urlTemplate: `${SITE_URL}/projects?q={search_term_string}` },
         "query-input": "required name=search_term_string",
       },
     },
@@ -33,7 +33,7 @@ const STRUCTURED_DATA = {
 export default async function Home({ searchParams }: { searchParams: Promise<{ q?: string | string[] }> }) {
   const { q } = await searchParams;
   // The search list lived here before the landing page, so old links and bookmarks carry `?q=`.
-  if (typeof q === "string" && q.trim()) redirect(`/search?q=${encodeURIComponent(q.trim().slice(0, 100))}`);
+  if (typeof q === "string" && q.trim()) redirect(`/projects?q=${encodeURIComponent(q.trim().slice(0, 100))}`);
   return (
     <>
       <script

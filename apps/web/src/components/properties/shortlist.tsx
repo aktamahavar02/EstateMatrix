@@ -168,7 +168,7 @@ export function ProjectCollection({ shared }: { shared: number[] | null }) {
         <ul className={view === "grid" ? "grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3" : "border"}>{rows.map((row, i) => row ?
           <Project key={row.project.id} p={row.project} inventory={row.inventory ?? undefined} />
           : <li className="p-3" key={ids[i]}>Project unavailable</li>)}</ul>}
-      <Link className="inline-block text-sm underline" href="/search">Search projects</Link>
+      <Link className="inline-block text-sm underline" href="/projects">Search projects</Link>
     </section>
   );
 }

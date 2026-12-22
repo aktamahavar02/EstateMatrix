@@ -1,4 +1,6 @@
 "use client";
+import { ButtonGroup } from "@niveshghar/ui/components/button-group";
+import { Spinner } from "@niveshghar/ui/components/spinner";
 import { Badge } from "@niveshghar/ui/components/badge";
 import { Button } from "@niveshghar/ui/components/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@niveshghar/ui/components/dialog";
@@ -9,7 +11,6 @@ import {
 } from "@tanstack/react-query";
 import {
   ListIcon,
-  Loader2Icon,
   LocateFixedIcon,
   MapIcon,
   MaximizeIcon,
@@ -18,7 +19,9 @@ import {
   ChevronRightIcon,
   SlidersHorizontalIcon,
 } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { Drawer, DrawerContent, DrawerTitle } from "@niveshghar/ui/components/drawer";
+import { ProjectsToolbar, navigateProjects } from "./projects-toolbar";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 import { authClient } from "@/lib/auth-client";
@@ -84,8 +87,9 @@ export default function PropertyExplorer({
   mode: "map" | "saved";
   q: string;
 }) {
-  const router = useRouter();
   const savedMode = mode === "saved";
+  const routeParams = useSearchParams();
+  const linked = Number(routeParams.get("project"));
   // The whole map with no search: the server sends only what is in view, so ask again when it moves.
   const browsing = !savedMode && !q;
   const { data: session, isPending: sessionPending } = authClient.useSession();
@@ -95,7 +99,7 @@ export default function PropertyExplorer({
   // A link naming filters or a sort wins over the ones remembered in this browser.
   const [remembered] = useState(() => {
     const prefs = readPreferences();
-    return { ...prefs, ...readUrlFilters(prefs) };
+    return { ...prefs, ...readUrlFilters(prefs, routeParams) };
   });
   const [fullscreen, setFullscreen] = useState(false);
   const [width, setWidth] = useState(() => {
@@ -108,19 +112,20 @@ export default function PropertyExplorer({
     }, 180);
     return () => clearTimeout(timeout);
   }, [width]);
-  const [collapsed, setCollapsed] = useState(remembered.collapsed);
-  // Phones show the list or the map, not both. Saved projects start on the list, the map on the map.
-  const [mobileList, setMobileList] = useState(() =>
-    savedMode && !(readSavedMap() && Number(new URLSearchParams(window.location.search).get("project")) > 0),
-  );
+  const [collapsed, setCollapsed] = useState(true);
+  const [mobileList, setMobileList] = useState(false);
+  const [savedMobileFilters, setSavedMobileFilters] = useState(false);
   const [previewFocus, setPreviewFocus] = useState(false);
   // Saved projects open as a plain list; the map beside it is opt-in and remembered on this device.
   const [savedMap, setSavedMap] = useState(readSavedMap);
   const listOnly = savedMode && !savedMap;
   const toggleSavedMap = () => {
     const next = !savedMap;
+    if (!next) closePreview();
     setSavedMap(next);
-    setMobileList(true);
+    setMobileList(false);
+    setSavedMobileFilters(false);
+    setFullscreen(false);
     try {
       localStorage.setItem(SAVED_MAP_KEY, next ? "1" : "0");
     } catch {
@@ -135,18 +140,30 @@ export default function PropertyExplorer({
     return () => media.removeEventListener("change", update);
   }, []);
   const [sort, setSort] = useState<SortKey>(remembered.sort);
-  const [panelOpen, setPanelOpen] = useState(remembered.panelOpen);
+  const [showResults, setShowResults] = useState(savedMode && !remembered.collapsed);
+  const workspace = useRef<HTMLDivElement>(null);
+  const [narrow, setNarrow] = useState(false);
+  const [lastPanel, setLastPanel] = useState<"filters" | "results">(showResults ? "results" : "filters");
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) setNarrow(entry.contentRect.width < 920);
+    });
+    observer.observe(workspace.current!);
+    return () => observer.disconnect();
+  }, []);
+  // Leave enough room for the map when only one side panel fits.
+  const leftOpen = !compact && !collapsed && (!narrow || lastPanel === "filters");
+  const panelOpen = compact ? savedMode && savedMobileFilters : leftOpen;
   const [filters, setFilters] = useState<FilterState>(remembered.filters);
-  /** Phones only: the filters open as a sheet from the bottom bar, over the map or the list. */
+  // Only the mobile Search map uses a filter sheet.
   const [filterSheet, setFilterSheet] = useState(false);
   const unit = useAreaUnit();
   const [view, setView] = useState<View | null>(null);
   const debouncedView = useDebounced(view, 300);
   const scope = scopeFor(mode, q);
   const [selectedId, setSelectedId] = useState(() => {
-    const linked = Number(new URLSearchParams(window.location.search).get("project"));
     if (Number.isInteger(linked) && linked > 0) return linked;
-    return listOnly ? null : (readSlot(scope).selectedId ?? null);
+    return null;
   });
   useEffect(() => {
     if (!fullscreen) return;
@@ -164,14 +181,19 @@ export default function PropertyExplorer({
   const [pages, setPages] = useState({ scope: "", count: 1 });
 
   useEffect(() => {
-    savePreferences({ collapsed, sort, panelOpen, filters });
-  }, [collapsed, sort, panelOpen, filters]);
+    savePreferences({ ...remembered, collapsed: savedMode ? !showResults : remembered.collapsed, sort, filters });
+  }, [showResults, sort, filters, savedMode, remembered]);
 
   // Filters, sort and the open project in the URL, so a refresh, Back or a shared link shows the same.
   useEffect(() => {
-    replaceParams({ ...filterParams(filters, sort), project: selectedId != null ? String(selectedId) : null });
+    if (window.location.pathname !== (savedMode ? "/saved" : "/search")) return;
+    replaceParams({
+      ...filterParams(filters, sort),
+      ...(!savedMode && { view: null }),
+      project: selectedId != null ? String(selectedId) : null,
+    });
     // `q`: a new search replaces the URL, which then needs these again.
-  }, [filters, sort, selectedId, q]);
+  }, [filters, sort, selectedId, q, savedMode]);
 
   // Each search, the whole map and the Saved tab keep their own open project. Not on the first render, where a
   // project named in the URL may already be open.
@@ -185,6 +207,26 @@ export default function PropertyExplorer({
   // A place belongs to the open map. Coming back to it from a search must not fly there again,
   // unless one was picked on the way here.
   useEffect(() => setPlace(readPendingPlace()), [scope]);
+
+  // A history entry can change filters without changing the mounted view.
+  useEffect(() => {
+    if (savedMode) return;
+    const restore = () => {
+      if (window.location.pathname !== "/search") return;
+      const params = new URLSearchParams(window.location.search);
+      const next = readUrlFilters(readPreferences(), params);
+      setSort(next.sort);
+      setFilters(next.filters);
+      const id = Number(params.get("project"));
+      const nextScope = scopeFor("map", params.get("q")?.trim().slice(0, 100) ?? "");
+      slotScope.current = nextScope;
+      setSelectedId(Number.isInteger(id) && id > 0 ? id : null);
+      setPicked(null);
+      setFocus(null);
+    };
+    window.addEventListener("popstate", restore);
+    return () => window.removeEventListener("popstate", restore);
+  }, [savedMode]);
 
   // The URL owns the search, so back, forward and shared links land on the same results.
   useEffect(() => setDraft(q), [q]);
@@ -204,6 +246,7 @@ export default function PropertyExplorer({
     placeholderData: keepPreviousData, // keep the old markers on screen while the next results load
     staleTime: 60_000,
   });
+  const resultsOpen = compact ? mobileList : showResults && (!narrow || lastPanel === "results");
   const list = useInfiniteQuery({
     ...trpc.rera.list.infiniteQueryOptions(
       { ...scoped, sort },
@@ -213,7 +256,7 @@ export default function PropertyExplorer({
         staleTime: 60_000,
       },
     ),
-    enabled: !savedMode && (!browsing || !!debouncedView),
+    enabled: !savedMode && resultsOpen && (!browsing || !!debouncedView),
   });
   const [visit, setVisit] = useState("");
   const entries = useQuery({
@@ -229,6 +272,15 @@ export default function PropertyExplorer({
   const data = search.data;
   const needsLogin = savedMode && !sessionPending && !signedIn;
   const savedData = signedIn ? savedQuery.data : undefined;
+  // A shared Saved link can outlive a bookmark. Never open an unrelated preview.
+  const validPreview = !savedMode || savedData?.candidates.some(({ project }) => project.id === selectedId);
+  useEffect(() => {
+    if (savedData && selectedId != null && !validPreview) {
+      setSelectedId(null);
+      patchSlot(scope, { selectedId: null });
+      setMobileList(false);
+    }
+  }, [savedData, selectedId, validPreview, scope]);
   const updating = savedMode
     ? savedQuery.isFetching
     : search.isFetching ||
@@ -242,11 +294,11 @@ export default function PropertyExplorer({
         data?.inventory,
         ...listPages.map((page) => page.inventory),
       );
-  const failure = savedMode ? savedQuery.error : (search.error ?? list.error);
+  const failure = savedMode ? savedQuery.error : (search.error ?? (resultsOpen && list.error));
   const error = failure ? failure.message : null;
   const loading = savedMode
     ? !needsLogin && !savedData && !error
-    : (!data || !list.data) && !error;
+    : (!data || (resultsOpen && !list.data)) && !error;
 
   // Saved projects are all in the browser, so the search box filters them as you type.
   const needle = draft.trim().toLowerCase();
@@ -308,22 +360,26 @@ export default function PropertyExplorer({
       return;
     }
     setPendingPlace(next);
-    router.push("/map");
+    navigateProjects("map", "");
   };
   const { locating, locate } = useMyLocation(goToPlace);
 
-  const submit = () => {
-    if (savedMode) return;
-    const next = draft.trim();
-    router.push(next ? `/map?q=${encodeURIComponent(next)}` : "/map");
-  };
-
   const clear = () => {
     setDraft("");
-    if (!savedMode && !browsing) router.push("/map");
+    if (!savedMode && !browsing) navigateProjects("map", "");
   };
 
-  const sidebar = (
+  const toggleLeft = () => {
+    if (compact && savedMode) {
+      setSavedMobileFilters(!savedMobileFilters);
+      return;
+    }
+    setCollapsed(leftOpen);
+    setLastPanel("filters");
+    if (narrow) setShowResults(false);
+  };
+
+  const sidebar = (filtersOnly = false) => (
       <PropertySidebar
         mode={mode}
         notes={notes}
@@ -347,16 +403,13 @@ export default function PropertyExplorer({
         }}
         query={draft}
         onQueryChange={setDraft}
-        onQuerySubmit={submit}
         onQueryClear={clear}
         sort={sort}
         filters={filters}
         onFiltersChange={setFilters}
         onClearFilters={() => clearFilters(filters, setFilters)}
         activeFilters={activeFilterCount(filters)}
-        panelOpen={panelOpen}
-        onPanelOpenChange={setPanelOpen}
-        onOpenFilters={() => setFilterSheet(true)}
+        filtersOnly={filtersOnly}
         typeCounts={typeCounts}
         inventory={inventory}
         onSortChange={setSort}
@@ -380,7 +433,7 @@ export default function PropertyExplorer({
         onSelect={listOnly ? undefined : select}
         wide={listOnly}
         action={
-          savedMode && signedIn ? (
+          listOnly && signedIn ? (
             <Button
               variant="outline"
               className="h-10 shrink-0"
@@ -398,8 +451,6 @@ export default function PropertyExplorer({
             ? savedResults.length - located.length
             : (data?.counts.unlocated ?? 0)
         }
-        collapsed={collapsed || fullscreen}
-        mobileList={mobileList && !fullscreen}
       />
   );
   const map = (
@@ -446,7 +497,7 @@ export default function PropertyExplorer({
             <span className="@max-[32rem]:hidden">{fullscreen ? "Exit fullscreen" : "Fullscreen"}</span>
           </Button>
         </div>
-        {selectedId != null && (
+        {validPreview && selectedId != null && (
           <PropertyPreview
             key={selectedId}
             id={selectedId}
@@ -455,48 +506,125 @@ export default function PropertyExplorer({
             takeFocus={previewFocus}
           />
         )}
+        {!savedMode && !resultsOpen && !updating && selectedId == null && (search.isError || (data && !matching)) && (
+          <div role="status" className="absolute top-1/2 left-1/2 z-[1000] flex w-64 max-w-[90%] -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-2 border bg-background p-3 text-center text-sm shadow-md">
+            {search.isError ? (
+              <>
+                Could not load projects.
+                <Button size="sm" onClick={() => void search.refetch()}>Retry</Button>
+              </>
+            ) : (
+              <>
+                {browsing ? "No matches in this area. Move the map or zoom out." : "No projects match your search."}
+                {!!data?.counts.total && activeFilterCount(filters) > 0
+                  ? <Button variant="outline" size="sm" onClick={() => clearFilters(filters, setFilters)}>Clear filters</Button>
+                  : !browsing && <Button variant="outline" size="sm" onClick={clear}>Clear search</Button>}
+              </>
+            )}
+          </div>
+        )}
         {updating && (
           <div
             role="status"
             aria-live="polite"
             className="pointer-events-none absolute bottom-10 left-1/2 z-[1000] whitespace-nowrap max-md:top-16 max-md:bottom-auto max-md:left-3 max-md:translate-x-0 flex -translate-x-1/2 items-center gap-2 border bg-background px-3 py-1.5 text-xs shadow-md"
           >
-            <Loader2Icon className="size-3.5 animate-spin" />
+            <Spinner className="size-3.5" />
             {loading ? "Loading projects…" : "Updating projects…"}
           </div>
         )}
         {/* Tab attached to the sidebar's right edge; same surface colors as the sidebar. */}
-        {!fullscreen && <Button
+        {!compact && <Button
           variant="outline"
           size="icon"
           className="absolute inset-y-0 left-0 z-[1000] my-auto h-14 w-6 active:not-aria-[haspopup]:translate-y-0 rounded-r-lg rounded-l-none max-md:hidden border-l-0 border-border bg-background shadow-md hover:bg-muted dark:border-border dark:bg-background dark:hover:bg-muted"
-          aria-label={collapsed ? "Show project sidebar" : "Hide project sidebar"}
-          aria-controls="project-sidebar"
-          title={collapsed ? "Show project sidebar" : "Hide project sidebar"}
-          aria-expanded={!collapsed}
-          onClick={() => setCollapsed((c) => !c)}
+          aria-label={leftOpen ? "Hide filters" : "Show filters"}
+          aria-controls={leftOpen ? "map-filter-panel" : undefined}
+          title={leftOpen ? "Hide filters" : "Show filters"}
+          aria-expanded={leftOpen}
+          onClick={toggleLeft}
         >
-          {collapsed ? <ChevronRightIcon /> : <ChevronLeftIcon />}
+          {leftOpen ? <ChevronLeftIcon /> : <ChevronRightIcon />}
         </Button>}
       </div>
   );
   return (
-    <div className={fullscreen ? "fixed inset-0 z-40 flex bg-background" : "relative flex h-full w-full overflow-clip max-md:isolate max-md:flex-col"}>
+    <div ref={workspace} className={fullscreen
+      ? "fixed inset-0 z-40 flex min-h-0 flex-col bg-background"
+      : "flex h-full min-h-0 flex-col"}>
+      {!listOnly && (
+        <ProjectsToolbar view="map" saved={savedMode} draft={draft} change={setDraft}>
+          {savedMode && <Button variant="outline" className="h-9 max-md:h-10" onClick={toggleSavedMap} aria-label="Hide map">
+            <MapIcon /><span className="max-lg:hidden">Hide map</span>
+          </Button>}
+          {(!savedMode || compact) && (
+            <Button variant={panelOpen ? "secondary" : "outline"} className={savedMode ? "h-9 max-md:h-10" : "h-9 max-md:hidden"}
+              aria-expanded={panelOpen}
+              aria-controls={panelOpen ? "map-filter-panel" : undefined}
+              onClick={toggleLeft}>
+              <SlidersHorizontalIcon /> Filters
+              {activeFilterCount(filters) > 0 && <Badge>{activeFilterCount(filters)}</Badge>}
+            </Button>
+          )}
+          <Button variant={resultsOpen ? "secondary" : "outline"}
+            className="h-9 gap-1.5 max-md:h-10 max-sm:px-2 lg:min-w-40"
+            aria-expanded={resultsOpen} aria-controls={compact || !resultsOpen ? undefined : "project-sidebar"}
+            aria-haspopup={compact ? "dialog" : undefined}
+            onClick={() => {
+              if (compact) {
+                closePreview();
+                setSavedMobileFilters(false);
+                setMobileList(true);
+              } else {
+                setShowResults(!resultsOpen);
+                setLastPanel("results");
+                if (narrow) setCollapsed(true);
+              }
+            }}>
+            <ListIcon className="max-sm:hidden" />
+            <span className="max-lg:hidden">{resultsOpen ? "Hide results" : "Show results"}</span>
+            <span className="lg:hidden">Results</span>
+            {(savedMode ? savedData : data) && !updating && <span className="tabular-nums text-muted-foreground max-[360px]:hidden">({matching.toLocaleString("en-IN")})</span>}
+          </Button>
+        </ProjectsToolbar>
+      )}
+    <div className="relative flex min-h-0 w-full flex-1 overflow-clip max-md:isolate max-md:flex-col">
       {listOnly || compact ? (
         <>
-          {sidebar}
+          {listOnly ? sidebar() : (
+            <Drawer open={mobileList} onOpenChange={setMobileList} showSwipeHandle>
+              <DrawerContent className="h-[82dvh] pb-[env(safe-area-inset-bottom)]">
+                <div className="flex items-center justify-between px-3">
+                  <DrawerTitle>Map results</DrawerTitle>
+                  <Button variant="ghost" onClick={() => setMobileList(false)}>
+                    <MapIcon /> Back to map
+                  </Button>
+                </div>
+                <div className="min-h-0 flex-1">{sidebar()}</div>
+              </DrawerContent>
+            </Drawer>
+          )}
+          {!listOnly && savedMode && panelOpen && (
+            <div className="min-h-0 max-h-[55%] shrink-0 overflow-y-auto border-b">
+              {sidebar(true)}
+            </div>
+          )}
           {!listOnly && map}
-          {listOnly && signedIn && selectedId != null && (
+          {listOnly && validPreview && selectedId != null && (
             <PropertyPreview key={selectedId} id={selectedId} onClose={closePreview} takeFocus mobile={compact} />
           )}
         </>
       ) : (
-        <MapSplit sidebar={sidebar} hidden={collapsed || fullscreen} width={width} onWidth={setWidth}>
+        <MapSplit
+          left={leftOpen ? sidebar(true) : null}
+          right={resultsOpen ? sidebar() : null}
+          width={width} onWidth={setWidth}
+        >
           {map}
         </MapSplit>
       )}
       {/* Below the map rather than over it, so the map's logo and terms stay visible as Google requires. */}
-      {!fullscreen && !savedMode && (
+      {!savedMode && (
         <div className="flex h-14 shrink-0 items-center gap-1.5 border-t bg-background px-2 md:hidden">
           <MobileSearch
             className="min-w-0 flex-1"
@@ -509,53 +637,47 @@ export default function PropertyExplorer({
             onPlace={goToPlace}
             onProject={select}
             onSubmit={(next) =>
-              router.push(`/map?q=${encodeURIComponent(next)}`)
+              navigateProjects("map", next)
             }
           />
-          <Button
-            variant="outline"
-            size="icon"
-            aria-label="Show projects near my location"
-            disabled={locating}
-            onClick={locate}
-          >
-            {locating ? (
-              <Loader2Icon className="animate-spin" />
-            ) : (
-              <LocateFixedIcon />
-            )}
-          </Button>
-          <Button
-            variant="outline"
-            size="icon"
-            className="relative"
-            aria-label="Filters"
-            aria-haspopup="dialog"
-            aria-expanded={filterSheet}
-            onClick={() => setFilterSheet(true)}
-          >
-            <SlidersHorizontalIcon />
-            {activeFilterCount(filters) > 0 && (
-              <Badge className="absolute -top-1.5 -right-1.5 h-4 min-w-4 px-1">
-                {activeFilterCount(filters)}
-              </Badge>
-            )}
-          </Button>
-          <Button
-            variant="outline"
-            size="icon"
-            aria-label={mobileList ? "Show map" : "Show list"}
-            onClick={() => setMobileList(!mobileList)}
-          >
-            {mobileList ? <MapIcon /> : <ListIcon />}
-          </Button>
+          <ButtonGroup aria-label="Map actions">
+            <Button
+              variant="outline"
+              size="icon"
+              aria-label="Show projects near my location"
+              disabled={locating}
+              onClick={locate}
+            >
+              {locating ? (
+                <Spinner />
+              ) : (
+                <LocateFixedIcon />
+              )}
+            </Button>
+            <Button
+              variant="outline"
+              size="icon"
+              className="relative"
+              aria-label="Filters"
+              aria-haspopup="dialog"
+              aria-expanded={filterSheet}
+              onClick={() => setFilterSheet(true)}
+            >
+              <SlidersHorizontalIcon />
+              {activeFilterCount(filters) > 0 && (
+                <Badge className="absolute -top-1.5 -right-1.5 h-4 min-w-4 px-1">
+                  {activeFilterCount(filters)}
+                </Badge>
+              )}
+            </Button>
+          </ButtonGroup>
         </div>
       )}
       {/*
         Phones: the filters slide up from the bottom bar that opened them, in reach of the thumb, with the whole
         screen to scroll in. They apply as they change; the button at the foot only closes the sheet.
       */}
-      <Dialog open={filterSheet} onOpenChange={setFilterSheet}>
+      <Dialog open={filterSheet && compact && !savedMode} onOpenChange={setFilterSheet}>
           <DialogContent className="top-auto bottom-0 left-0 max-h-[85dvh] w-full max-w-none translate-x-0 translate-y-0 gap-0 border-x-0 border-b-0 p-0 pb-[env(safe-area-inset-bottom)] transition-transform duration-200 ease-out data-starting-style:translate-y-full data-starting-style:scale-100 data-starting-style:opacity-100 data-ending-style:translate-y-full data-ending-style:scale-100 data-ending-style:opacity-100 sm:max-w-none md:bottom-auto md:top-1/2 md:left-1/2 md:max-w-md md:-translate-x-1/2 md:-translate-y-1/2 md:border">
             <div className="flex flex-col gap-0.5 border-b px-4 pt-4 pb-3 pr-14">
               <DialogTitle className="text-base">Filters</DialogTitle>
@@ -585,21 +707,7 @@ export default function PropertyExplorer({
             </div>
           </DialogContent>
       </Dialog>
-      {/* The sheet covers this spot while a project is open, and has its own close button. */}
-      {!fullscreen && savedMode && !listOnly && (mobileList || selectedId == null) && (
-        <Button
-          size="lg"
-          className="absolute bottom-4 left-1/2 z-20 -translate-x-1/2 shadow-lg active:not-aria-[haspopup]:-translate-x-1/2 md:hidden"
-          onClick={() => setMobileList(!mobileList)}
-        >
-          {mobileList ? (
-            <MapIcon data-icon="inline-start" />
-          ) : (
-            <ListIcon data-icon="inline-start" />
-          )}
-          {mobileList ? "Show map" : "Show list"}
-        </Button>
-      )}
+    </div>
     </div>
   );
 }

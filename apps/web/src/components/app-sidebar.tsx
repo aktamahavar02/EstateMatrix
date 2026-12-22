@@ -10,8 +10,8 @@ import {
   ClockCounterClockwiseIcon,
   GitDiffIcon,
   type Icon,
+  HouseLineIcon,
   MagnifyingGlassIcon,
-  MapTrifoldIcon,
   ScalesIcon,
 } from "@phosphor-icons/react";
 import { PanelLeftCloseIcon, PanelLeftOpenIcon } from "lucide-react";
@@ -33,7 +33,7 @@ const STORAGE_KEY = "niveshghar:app-sidebar-collapsed";
  */
 export const NAV: readonly { href: Route; label: string; icon: Icon }[] = [
   { href: "/search", label: "Search", icon: MagnifyingGlassIcon },
-  { href: "/map", label: "Map", icon: MapTrifoldIcon },
+  { href: "/projects", label: "Projects", icon: HouseLineIcon },
   { href: "/saved", label: "Saved", icon: BookmarkSimpleIcon },
   { href: "/compare", label: "Compare", icon: GitDiffIcon },
 ];
@@ -49,7 +49,7 @@ export const MORE_NAV: readonly { href: Route; label: string; icon: Icon }[] = [
 export const navWeight = (active: boolean) => (active ? "fill" : "regular");
 
 export const isNavActive = (href: string, pathname: string) =>
-  href === "/search" ? pathname.startsWith("/search") || pathname.startsWith("/projects") : pathname.startsWith(href);
+  pathname === href || pathname.startsWith(`${href}/`);
 
 /** The landing page has its own top bar, so the app's sidebar and tab bar stay off it. */
 export const isLanding = (pathname: string) => pathname === "/";

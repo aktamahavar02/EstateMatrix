@@ -96,6 +96,10 @@ function Spot({ m, latest }: { m: MapMarker; latest: React.RefObject<MapCanvasPr
     latest.current.onMarkerHover?.(m.id, { x: e.containerPoint.x, y: e.containerPoint.y });
   const handlers = {
     click: () => latest.current.onMarkerClick?.(m.id),
+    contextmenu: (e: L.LeafletMouseEvent) => {
+      const { clientX, clientY } = e.originalEvent;
+      latest.current.onMarkerContextMenu?.(m.id, clientX, clientY);
+    },
     mouseover: hover,
     mousemove: hover,
     mouseout: () => latest.current.onMarkerHover?.(null, null),

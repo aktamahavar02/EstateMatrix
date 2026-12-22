@@ -15,6 +15,7 @@ import {
   startingCost,
 } from "./constants";
 import { Photo } from "./photo";
+import { ProjectMenu } from "./project-menu";
 import CompareButton from "./compare-button";
 import SaveButton from "./save-button";
 import TypeDot from "./type-dot";
@@ -51,18 +52,20 @@ export default function ProjectRow({
       <CompareButton compact projectId={p.id} className="absolute top-11 right-1.5 z-10 size-8 aria-pressed:bg-primary aria-pressed:text-primary-foreground max-md:top-12 max-md:size-10" />
       <SaveButton projectId={p.id} className="absolute top-1.5 right-1.5 z-10 max-md:size-10" />
       <div className="relative flex min-h-24 w-full flex-col gap-1 border-b py-2.5 pr-10 pl-3 max-md:pr-12 text-left hover:bg-muted has-[a:focus-visible]:bg-muted has-[a[aria-current]]:bg-muted">
-        <Link
-          href={`/projects/${p.id}`}
-          aria-current={current ? "true" : undefined}
-          // With `onSelect` it opens the preview. A link still, so a new tab goes straight to the full page.
-          onClick={(e) => {
-            if (!onSelect || e.metaKey || e.ctrlKey || e.shiftKey) return;
-            e.preventDefault();
-            onSelect(p);
-          }}
-          aria-label={p.name}
-          className="absolute inset-0 focus-visible:outline-none"
-        />
+        <ProjectMenu id={p.id} preview={onSelect ? () => onSelect(p) : undefined}>
+          <Link
+            href={`/projects/${p.id}`}
+            aria-current={current ? "true" : undefined}
+            // With `onSelect` it opens the preview. A link still, so a new tab goes straight to the full page.
+            onClick={(e) => {
+              if (!onSelect || e.metaKey || e.ctrlKey || e.shiftKey) return;
+              e.preventDefault();
+              onSelect(p);
+            }}
+            aria-label={p.name}
+            className="absolute inset-0 focus-visible:outline-none"
+          />
+        </ProjectMenu>
         <span className="flex items-center gap-2">
           <TypeDot color={colorFor(p.projectType)} />
           <span className="truncate text-sm font-medium">{p.name}</span>
@@ -112,18 +115,20 @@ export function ProjectCard({ p, inventory, current, onSelect, footer }: Project
       <CompareButton compact projectId={p.id} className="absolute top-1.5 left-1.5 z-10 size-8 bg-background/90 aria-pressed:bg-primary aria-pressed:text-primary-foreground max-md:size-10" />
       <SaveButton projectId={p.id} className="absolute top-1.5 right-1.5 z-10 bg-background/80 max-md:size-10" />
       <div className="relative flex flex-1 flex-col has-[a[aria-current]]:bg-muted hover:bg-muted has-[a:focus-visible]:bg-muted">
-        <Link
-          href={`/projects/${p.id}`}
-          aria-current={current ? "true" : undefined}
-          // With `onSelect` it opens the preview. A link still, so a new tab goes straight to the full page.
-          onClick={(e) => {
-            if (!onSelect || e.metaKey || e.ctrlKey || e.shiftKey) return;
-            e.preventDefault();
-            onSelect(p);
-          }}
-          aria-label={p.name}
-          className="absolute inset-0 focus-visible:outline-none"
-        />
+        <ProjectMenu id={p.id} preview={onSelect ? () => onSelect(p) : undefined}>
+          <Link
+            href={`/projects/${p.id}`}
+            aria-current={current ? "true" : undefined}
+            // With `onSelect` it opens the preview. A link still, so a new tab goes straight to the full page.
+            onClick={(e) => {
+              if (!onSelect || e.metaKey || e.ctrlKey || e.shiftKey) return;
+              e.preventDefault();
+              onSelect(p);
+            }}
+            aria-label={p.name}
+            className="absolute inset-0 focus-visible:outline-none"
+          />
+        </ProjectMenu>
         <div className="pointer-events-none relative aspect-video w-full overflow-hidden bg-muted">
           {p.cover && !broken ? (
             <Photo

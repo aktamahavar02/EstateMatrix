@@ -1,16 +1,18 @@
 "use client";
+import { Spinner } from "@niveshghar/ui/components/spinner";
 import { Button } from "@niveshghar/ui/components/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@niveshghar/ui/components/empty";
-import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@niveshghar/ui/components/input-group";
 import { Badge } from "@niveshghar/ui/components/badge";
 import { Skeleton } from "@niveshghar/ui/components/skeleton";
 import { cn } from "@niveshghar/ui/lib/utils";
 import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { Loader2Icon, MapIcon, SearchIcon, SlidersHorizontalIcon, XIcon } from "lucide-react";
+import { SlidersHorizontalIcon } from "lucide-react";
+import { ProjectsToolbar, navigateProjects } from "./projects-toolbar";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { projectsUrl } from "@/lib/project-route";
 import { replaceParams } from "@/lib/url-params";
 import { LoadError } from "@/components/load-error";
 import { ScrollToTop } from "@/components/scroll-to-top";
@@ -27,37 +29,44 @@ import { readPreferences, savePreferences, setPendingPlace } from "./map-state";
 import MobileSearch from "./mobile-search";
 import ProjectRow, { ProjectCard } from "./project-row";
 import PropertyFilters from "./property-filters";
-import { useResultsView } from "./use-results-view";
 import SortSelect from "./sort-select";
 import { useAreaUnit } from "./use-area-unit";
 
 /** The counts do not depend on the zoom, but the search query needs one. */
 const COUNTS_ZOOM = 7;
 
-/**
- * The home page: search and filters over a list of projects, with the map one button away. It shares its
- * filters and sort with the map, through the same remembered preferences, so both show the same projects.
- */
-export default function HomeList({ q }: { q: string }) {
+export default function HomeList({ q, view }: { q: string; view: "grid" | "list" }) {
   const router = useRouter();
+  const params = useSearchParams();
   const unit = useAreaUnit();
   const [draft, setDraft] = useState(q);
   // A link naming filters or a sort wins over the ones remembered in this browser.
   const [remembered] = useState(() => {
     const prefs = readPreferences();
-    return { ...prefs, ...readUrlFilters(prefs) };
+    return { ...prefs, ...readUrlFilters(prefs, params) };
   });
   const [sort, setSort] = useState<SortKey>(remembered.sort);
   const [filters, setFilters] = useState<FilterState>(remembered.filters);
-  const { view, toggle } = useResultsView();
   // Only narrow screens can hide the panel: wide ones have room for it beside the list.
   const [panelOpen, setPanelOpen] = useState(false);
 
   useEffect(() => {
     savePreferences({ ...readPreferences(), sort, filters });
-    replaceParams(filterParams(filters, sort));
+    if (window.location.pathname === "/projects") replaceParams({ ...filterParams(filters, sort), view });
     // `q`: a new search replaces the URL, which then needs these again.
-  }, [sort, filters, q]);
+  }, [sort, filters, q, view]);
+
+  // A history entry can change filters without changing the mounted view.
+  useEffect(() => {
+    const restore = () => {
+      if (window.location.pathname !== "/projects") return;
+      const next = readUrlFilters(readPreferences(), new URLSearchParams(window.location.search));
+      setSort(next.sort);
+      setFilters(next.filters);
+    };
+    window.addEventListener("popstate", restore);
+    return () => window.removeEventListener("popstate", restore);
+  }, []);
 
   // The URL owns the search, so back, forward and shared links land on the same results.
   useEffect(() => setDraft(q), [q]);
@@ -88,20 +97,14 @@ export default function HomeList({ q }: { q: string }) {
   const loading = !error && (!summary.data || !list.data);
   // The old results stay on screen while a new filter or search loads, so their counts must not read as current.
   const updating = !error && !loading && (summary.isPlaceholderData || list.isPlaceholderData);
-  const typed = draft.trim();
-  const mapHref = typed ? (`/map?q=${encodeURIComponent(typed)}` as const) : ("/map" as const);
 
   return (
-    <div className="h-full overflow-y-auto">
+    <div className="flex h-full min-h-0 flex-col">
+      <ProjectsToolbar view={view} draft={draft} change={setDraft}>
+        <Link href="/shortlist" className="shrink-0 text-xs underline-offset-4 hover:underline max-sm:hidden">Recently viewed</Link>
+      </ProjectsToolbar>
+      <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="flex w-full flex-col gap-4 p-4">
-        <div className="flex flex-col gap-1">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h1 className="text-2xl font-semibold max-md:text-xl">Find a property in Gujarat</h1>
-            <Link href="/shortlist" className="text-sm underline underline-offset-4">Recently viewed</Link>
-          </div>
-          <p className="text-sm text-muted-foreground">Search RERA-registered projects, then explore them on the map.</p>
-        </div>
-
         {/* Stays in reach while scrolling the list. */}
         <div className="sticky top-0 z-20 -mx-4 -my-2 flex gap-1.5 bg-background px-4 py-2 md:hidden">
           <MobileSearch
@@ -110,71 +113,17 @@ export default function HomeList({ q }: { q: string }) {
             initial={q}
             onClear={() => {
               setDraft("");
-              router.push("/search");
+              navigateProjects(view, "");
             }}
             onPlace={(place) => {
               setPendingPlace(place);
-              router.push("/map");
+              const url = new URL(projectsUrl(window.location.href, "map", ""));
+              router.push(`/search${url.search}` as import("next").Route);
             }}
             onProject={(project) => router.push(`/projects/${project.id}`)}
-            onSubmit={(next) => router.push(`/search?q=${encodeURIComponent(next)}`)}
+            onSubmit={(next) => navigateProjects(view, next)}
           />
-          <Button
-            variant="outline"
-            size="icon"
-            aria-label="Open map"
-            nativeButton={false}
-            render={<Link href={mapHref} />}
-          >
-            <MapIcon />
-          </Button>
         </div>
-
-        <form
-          role="search"
-          className="flex flex-wrap gap-2 max-md:hidden"
-          onSubmit={(e) => {
-            e.preventDefault();
-            router.push(typed ? `/search?q=${encodeURIComponent(typed)}` : "/search");
-          }}
-        >
-          <InputGroup className="h-10 min-w-56 flex-1 max-md:basis-full">
-            <InputGroupAddon>
-              <SearchIcon />
-            </InputGroupAddon>
-            <InputGroupInput
-              value={draft}
-              maxLength={100}
-              onChange={(e) => setDraft(e.target.value)}
-              placeholder="Area, project, promoter or RERA no.…"
-              autoComplete="off"
-              spellCheck={false}
-              aria-label="Search projects"
-            />
-            {draft && (
-              <InputGroupAddon align="inline-end">
-                <InputGroupButton
-                  size="icon-xs"
-                  aria-label="Clear search"
-                  onClick={() => {
-                    setDraft("");
-                    if (q) router.push("/search");
-                  }}
-                >
-                  <XIcon />
-                </InputGroupButton>
-              </InputGroupAddon>
-            )}
-          </InputGroup>
-          <Button type="submit" size="lg" className="h-10 max-md:h-10 max-md:flex-1">
-            Search
-          </Button>
-          {/* Carries what was typed. With nothing typed, it opens the whole map. */}
-          <Button variant="outline" size="lg" className="h-10 max-md:h-10 max-md:flex-1" nativeButton={false} render={<Link href={mapHref} />}>
-            <MapIcon data-icon="inline-start" />
-            Open map
-          </Button>
-        </form>
 
         {/* Pick any number of areas: projects in any of them show. */}
         <AreaChips
@@ -219,7 +168,7 @@ export default function HomeList({ q }: { q: string }) {
                 {active > 0 && <Badge>{active}</Badge>}
               </Button>
               <p role="status" className="flex min-w-40 flex-1 items-center gap-2 text-sm text-muted-foreground max-md:order-last max-md:basis-full">
-                {(loading || updating) && <Loader2Icon className="size-3.5 shrink-0 animate-spin" aria-hidden />}
+                {(loading || updating) && <Spinner className="size-3.5 shrink-0" aria-hidden />}
                 <span className="min-w-0">
                   {error
                     ? "Could not load projects."
@@ -232,7 +181,6 @@ export default function HomeList({ q }: { q: string }) {
                 </span>
               </p>
               <span className="hidden text-xs text-muted-foreground xl:inline" title="J next, K previous, Enter open">J / K to browse</span>
-              {toggle}
               <div className="w-56 max-w-full max-md:w-auto max-md:min-w-0 max-md:flex-1">
                 <SortSelect value={sort} searching={!!q} onChange={setSort} />
               </div>
@@ -301,6 +249,7 @@ export default function HomeList({ q }: { q: string }) {
         </div>
       </div>
       <ScrollToTop />
+      </div>
     </div>
   );
 }
