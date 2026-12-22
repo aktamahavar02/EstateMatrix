@@ -2,6 +2,7 @@ import { TRPCError } from "@trpc/server";
 import z from "zod";
 
 import { protectedProcedure, publicProcedure, router } from "../index";
+import { VISIT_STATUSES } from "../rera/shortlist";
 import { PROPERTY_TYPES } from "../rera/property-types";
 import { detailDataSchema } from "../rera/detail-schema";
 import { nearbyDataSchema } from "../rera/nearby";
@@ -15,11 +16,10 @@ import {
 import {
   countFlagged,
   readBasic,
-  readAreaPrice,
   readMapData,
   readPriceGrid,
   readProjectList,
-  readSavedIds,
+  readSavedIds, readShortlistEntries, updateShortlistEntry, readPublicList, readSales,
   readSavedProjects,
   setProjectSaved,
 } from "../rera/store";
@@ -82,8 +82,24 @@ export const reraRouter = router({
     .input(searchInput.pick({ zoom: true, criteria: true }).extend({ bbox: searchInput.shape.bbox.unwrap() }))
     .query(({ input }) => readPriceGrid(input)),
 
-  /** A project's price against the median of similar projects around it, for its page. */
-  areaPrice: publicProcedure.input(projectId).query(({ input }) => readAreaPrice(input.id)),
+  /** Quarterly agreement counts for currently booked units. */
+  sales: publicProcedure.input(projectId).query(({ input }) => readSales(input.id)),
+
+  publicList: publicProcedure.input(z.object({ ids: z.array(projectId.shape.id.max(2147483647)).min(1).max(100) }))
+    .query(({ input }) => readPublicList(input.ids)),
+
+  shortlist: protectedProcedure.input(z.object({ owner: z.string() })).query(({ ctx, input }) => {
+    if (input.owner !== ctx.session.user.id) throw new TRPCError({ code: "FORBIDDEN" });
+    return readShortlistEntries(ctx.session.user.id);
+  }),
+
+  editShortlist: protectedProcedure
+    .input(projectId.extend({ note: z.string().trim().max(2000), status: z.enum(VISIT_STATUSES).nullable() }))
+    .mutation(async ({ ctx, input }) => {
+      const row = await updateShortlistEntry(ctx.session.user.id, input.id, input.note, input.status);
+      if (!row) throw new TRPCError({ code: "NOT_FOUND", message: "Project is no longer saved." });
+      return row;
+    }),
 
   /** One page of the sidebar list, sorted on the server. Same scope and filters as `search`. */
   list: publicProcedure

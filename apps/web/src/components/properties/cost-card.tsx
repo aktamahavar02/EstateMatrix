@@ -9,7 +9,8 @@ import {
   splitDeal,
   yearlySchedule,
 } from "@niveshghar/api/rera/cost";
-import { inrCompact } from "@niveshghar/api/rera/format";
+import { AREA_UNITS, type AreaUnit } from "@niveshghar/api/preferences";
+import { AREA_UNIT_INFO, inrCompact, pricePerArea } from "@niveshghar/api/rera/format";
 import type { ProjectBasic } from "@niveshghar/api/rera/types";
 import { Alert, AlertDescription, AlertTitle } from "@niveshghar/ui/components/alert";
 import { Button } from "@niveshghar/ui/components/button";
@@ -18,7 +19,7 @@ import { Checkbox } from "@niveshghar/ui/components/checkbox";
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@niveshghar/ui/components/input-group";
 import { InfoTip } from "@niveshghar/ui/components/info-tip";
 import { Label } from "@niveshghar/ui/components/label";
-import { Separator } from "@niveshghar/ui/components/separator";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@niveshghar/ui/components/select";
 import { Slider } from "@niveshghar/ui/components/slider";
 import { cn } from "@niveshghar/ui/lib/utils";
 import {
@@ -30,10 +31,14 @@ import {
   TriangleAlertIcon,
   WalletIcon,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import { useId, useState } from "react";
 
 const LAKH = 1e5;
 /** Where the calculator starts; the Summary tab's preview uses the same numbers. */
+const CostSplitChart = dynamic(() => import("@niveshghar/ui/components/cost-charts").then((m) => m.CostSplitChart), { ssr: false });
+const RepaymentChart = dynamic(() => import("@niveshghar/ui/components/cost-charts").then((m) => m.RepaymentChart), { ssr: false });
+
 const DEFAULTS = { downPct: 20, rate: 8.5, years: 20 } as const;
 /** A top-up or personal loan costs more and runs shorter than a home loan. */
 const OTHER_DEFAULTS = { rate: 11, years: 7 } as const;
@@ -45,11 +50,11 @@ const MAX_CASH_PCT = 60;
 /** Used when GujRERA lists no price, so the calculator still works. */
 const FALLBACK_PRICE = 50 * LAKH;
 
-/** Validated as a categorical set in light and dark (CVD and lightness checks). */
+/** Use the same theme tokens as the cost and repayment charts. */
 const PARTS = [
-  { key: "price", label: "Amount paid to the builder", swatch: "bg-[#2563eb] dark:bg-[#3b82f6]" },
-  { key: "interest", label: "Loan interest", swatch: "bg-[#ea580c]" },
-  { key: "charges", label: "Stamp duty, registration, GST and fees", swatch: "bg-[#0d9488]" },
+  { key: "price", label: "Property value", swatch: "bg-[var(--chart-principal)]" },
+  { key: "interest", label: "Loan interest", swatch: "bg-[var(--chart-interest)]" },
+  { key: "charges", label: "Taxes and fees", swatch: "bg-[var(--chart-fees)]" },
 ] as const;
 
 const pct = (n: number) => `${+(n * 100).toFixed(2)}%`;
@@ -131,6 +136,7 @@ function Control({
   typeMax = max,
   warn,
   labelAction,
+  presets,
   info,
 }: {
   label: string;
@@ -152,25 +158,18 @@ function Control({
   typeMax?: number;
   /** Beside the label, such as a switch between % and ₹. */
   labelAction?: React.ReactNode;
+  presets?: number[];
 }) {
   const id = useId();
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center justify-between gap-3">
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <div className="flex items-center gap-2">
-            <span className="flex items-center gap-1">
-              <Label htmlFor={id}>{label}</Label>
-              {info && <InfoTip label={label}>{info}</InfoTip>}
-            </span>
-            {labelAction}
-          </div>
-          {hint && (
-            <p className={cn("text-xs", warn ? "flex gap-1 text-destructive" : "text-muted-foreground")}>
-              {warn && <TriangleAlertIcon aria-hidden className="mt-px size-3 shrink-0" />}
-              {hint}
-            </p>
-          )}
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <span className="flex items-center gap-1">
+            <Label htmlFor={id}>{label}</Label>
+            {info && <InfoTip label={label}>{info}</InfoTip>}
+          </span>
+          {labelAction}
         </div>
         <NumberBox
           id={id}
@@ -183,6 +182,12 @@ function Control({
           suffix={suffix}
         />
       </div>
+      {hint && (
+        <p className={cn("-mt-1 text-xs", warn ? "flex gap-1 text-warning" : "text-muted-foreground")}>
+          {warn && <TriangleAlertIcon aria-hidden className="mt-px size-3 shrink-0" />}
+          {hint}
+        </p>
+      )}
       <Slider
         className="max-md:py-2"
         thumbLabel={label}
@@ -192,6 +197,23 @@ function Control({
         value={[clamp(value, min, max)]}
         onValueChange={(v) => onChange(Array.isArray(v) ? v[0] : v)}
       />
+      {presets && (
+        <div role="group" aria-label={`${label} presets`} className="flex gap-1.5">
+          {presets.map((n) => (
+            <Button
+              type="button"
+              key={n}
+              size="sm"
+              variant={n === value ? "default" : "outline"}
+              aria-pressed={n === value}
+              className="min-w-0 flex-1 rounded-full px-1 tabular-nums max-lg:min-h-9 lg:max-w-18"
+              onClick={() => onChange(n)}
+            >
+              {n}{suffix === "years" ? " yrs" : "%"}
+            </Button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -245,20 +267,25 @@ const DOWN_UNITS = [
   { value: "amount", text: "₹", label: "Amount in rupees" },
 ] as const;
 const PLAN_MODES = [
-  { value: "down", text: "I know my down payment" },
-  { value: "cash", text: "I know the cash I have" },
+  { value: "down", text: "Down payment" },
+  { value: "cash", text: "Available savings" },
 ] as const;
 
-/** A titled group of inputs, headed like "Cash needed before possession" on the results side. */
-function InputGroupSection({ title, tight, children }: { title: string; tight?: boolean; children: React.ReactNode }) {
-  const id = useId();
+function CostSection({ title, summary, expanded, children }: {
+  title: string;
+  summary: string;
+  expanded?: boolean;
+  children: React.ReactNode;
+}) {
   return (
-    <section aria-labelledby={id} className="flex flex-col gap-3">
-      <h3 id={id} className="text-xs font-medium text-muted-foreground">
+    <details open={expanded} className="group/section min-w-0 border-t">
+      <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 py-2 text-sm font-medium [&::-webkit-details-marker]:hidden">
         {title}
-      </h3>
-      <div className={cn("flex flex-col", tight ? "gap-3" : "gap-6")}>{children}</div>
-    </section>
+        <span className="ml-auto text-right text-xs font-normal text-muted-foreground">{summary}</span>
+        <ChevronDownIcon aria-hidden className="size-4 shrink-0 group-open/section:rotate-180" />
+      </summary>
+      <div className="flex flex-col gap-5 pt-2 pb-5">{children}</div>
+    </details>
   );
 }
 
@@ -266,26 +293,21 @@ function Headline({
   label,
   value,
   note,
-  warn,
   info,
 }: {
   label: string;
   value: string;
   note: string;
-  warn?: boolean;
   info?: React.ReactNode;
 }) {
   return (
-    <div className="flex min-w-0 flex-col gap-1">
+    <div className="flex min-w-0 flex-col gap-1 max-lg:hidden">
       <dt className="flex items-center gap-1 text-xs text-muted-foreground">
         {label}
         {info && <InfoTip label={label}>{info}</InfoTip>}
       </dt>
       <dd className="text-2xl font-semibold tabular-nums sm:text-3xl">{value}</dd>
-      <dd className={cn("text-xs", warn ? "flex gap-1 text-destructive" : "text-muted-foreground")}>
-        {warn && <TriangleAlertIcon aria-hidden className="mt-px size-3 shrink-0" />}
-        {note}
-      </dd>
+      <dd className="text-xs text-muted-foreground">{note}</dd>
     </div>
   );
 }
@@ -312,13 +334,13 @@ function Line({
   );
 }
 
-const PRINCIPAL_SWATCH = "bg-[#2563eb] dark:bg-[#3b82f6]";
-const INTEREST_SWATCH = "bg-[#ea580c]";
+const PRINCIPAL_SWATCH = "bg-[var(--chart-principal)]";
+const INTEREST_SWATCH = "bg-[var(--chart-interest)]";
 
 /**
  * Year-by-year repayment of the home loan and any other loan together, folded away by default. The EMI only
  * changes when a loan is repaid, so it heads each stretch of years once instead of repeating on every row. Each
- * row shows that year's split of principal and interest as a bar, in the colours of the cost split above.
+ * bar shows the principal and interest paid in one year.
  */
 function YearlyTable({ home, other }: { home: LoanYear[]; other: LoanYear[] }) {
   const rows = Array.from({ length: Math.max(home.length, other.length) }, (_, i) => {
@@ -350,7 +372,7 @@ function YearlyTable({ home, other }: { home: LoanYear[]; other: LoanYear[] }) {
   const years = (p: { from: number; to: number }) => (p.from === p.to ? `Year ${p.from}` : `Years ${p.from}–${p.to}`);
 
   return (
-    <details className="group md:col-span-2">
+    <details className="group lg:col-span-2">
       <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-10 [&::-webkit-details-marker]:hidden">
         <ChevronDownIcon aria-hidden className="size-4 transition-transform group-open:rotate-180" />
         Year-by-year EMIs
@@ -359,11 +381,11 @@ function YearlyTable({ home, other }: { home: LoanYear[]; other: LoanYear[] }) {
 
       <div className="mt-3 flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-muted-foreground">
-          <span className="flex items-center gap-1.5 max-md:hidden">
+          <span className="flex items-center gap-1.5">
             <span aria-hidden className={cn("size-2.5 rounded-sm", PRINCIPAL_SWATCH)} />
             Principal
           </span>
-          <span className="flex items-center gap-1.5 max-md:hidden">
+          <span className="flex items-center gap-1.5">
             <span aria-hidden className={cn("size-2.5 rounded-sm", INTEREST_SWATCH)} />
             Interest
           </span>
@@ -383,6 +405,7 @@ function YearlyTable({ home, other }: { home: LoanYear[]; other: LoanYear[] }) {
           )}
         </div>
 
+        <RepaymentChart rows={rows} />
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <caption className="sr-only">
@@ -392,9 +415,6 @@ function YearlyTable({ home, other }: { home: LoanYear[]; other: LoanYear[] }) {
               <tr className="border-b">
                 <th scope="col" className="w-12 py-2 pr-2 text-left font-normal">
                   Year
-                </th>
-                <th scope="col" className="w-[40%] px-2 py-2 text-left font-normal max-md:hidden">
-                  Paid this year
                 </th>
                 <th scope="col" className="px-2 py-2 text-right font-normal">
                   Principal
@@ -412,7 +432,7 @@ function YearlyTable({ home, other }: { home: LoanYear[]; other: LoanYear[] }) {
                 <tr>
                   <th
                     scope="rowgroup"
-                    colSpan={5}
+                    colSpan={4}
                     className={cn("pb-1.5 text-left font-normal", ph.from === 1 ? "pt-2" : "pt-5")}
                   >
                     <span className="text-xs text-muted-foreground">{years(ph)} · </span>
@@ -434,21 +454,6 @@ function YearlyTable({ home, other }: { home: LoanYear[]; other: LoanYear[] }) {
                 {rows.slice(ph.from - 1, ph.to).map((r) => (
                   <tr key={r.year} className="border-t">
                     <td className="py-1.5 pr-2 text-muted-foreground tabular-nums">{r.year}</td>
-                    <td className="px-2 py-1.5 max-md:hidden">
-                      <div
-                        className="flex h-2 w-full gap-0.5"
-                        title={`${inrCompact(r.principal)} principal, ${inrCompact(r.interest)} interest`}
-                      >
-                        <div
-                          className={cn("h-full rounded-l-sm", PRINCIPAL_SWATCH)}
-                          style={{ width: `${(r.principal / r.paid) * 100}%` }}
-                        />
-                        <div
-                          className={cn("h-full rounded-r-sm", INTEREST_SWATCH)}
-                          style={{ width: `${(r.interest / r.paid) * 100}%` }}
-                        />
-                      </div>
-                    </td>
                     <td className="px-2 py-1.5 text-right tabular-nums">{inrCompact(r.principal)}</td>
                     <td className="px-2 py-1.5 text-right text-muted-foreground tabular-nums">{inrCompact(r.interest)}</td>
                     <td className="py-1.5 pl-2 text-right font-medium tabular-nums">
@@ -476,16 +481,18 @@ function listedPrices(basic: ProjectBasic) {
  * The Summary tab's preview: the EMI and cash needed at the calculator's starting values, at the lowest listed
  * price, with a button to the Cost tab.
  */
-/** The down payment both the preview and the calculator start at: 20%, or the bank's minimum when that is more. */
-const startDownPct = (price: number) => Math.max(DEFAULTS.downPct, Math.round((1 - maxLoanShare(price)) * 100));
-
 export function CostPreview({ basic, onOpen, className }: { basic: ProjectBasic; onOpen: () => void; className?: string }) {
   const { lo } = listedPrices(basic);
   const commercial = basic.project.projectType === "Commercial";
   const price = lo ?? 0;
-  const down = startDownPct(price);
+  const down = DEFAULTS.downPct;
   const cost = buyingCost({ price, commercial, womenOnly: false, ready: (basic.progress?.overall ?? 0) >= 100 });
-  const l = loanSummary(price * (1 - down / 100), DEFAULTS.rate, DEFAULTS.years);
+  const plan = financePlan({
+    price, agreement: price, charges: cost.charges, feeRate: FEE_DEFAULT_PCT / 100,
+    mode: "down", downAmount: price * down / 100,
+  });
+  const emi = loanSummary(plan.homeLoan, DEFAULTS.rate, DEFAULTS.years).emi
+    + loanSummary(plan.otherLoan, OTHER_DEFAULTS.rate, OTHER_DEFAULTS.years).emi;
   return (
     <Card className={className}>
       <CardHeader>
@@ -501,12 +508,12 @@ export function CostPreview({ basic, onOpen, className }: { basic: ProjectBasic;
           <dl className="flex flex-wrap gap-x-8 gap-y-3">
             <div className="flex flex-col gap-1">
               <dt className="text-xs text-muted-foreground">Monthly EMI</dt>
-              <dd className="text-xl font-semibold tabular-nums">{rupees(l.emi)}</dd>
+              <dd className="text-xl font-semibold tabular-nums">{rupees(emi)}</dd>
             </div>
             <div className="flex flex-col gap-1">
               <dt className="text-xs text-muted-foreground">Cash needed upfront</dt>
               <dd className="text-xl font-semibold tabular-nums">
-                {inrCompact((price * down) / 100 + cost.charges + (price * (1 - down / 100) * FEE_DEFAULT_PCT) / 100)}
+                {inrCompact(plan.ownCash)}
               </dd>
             </div>
           </dl>
@@ -520,6 +527,170 @@ export function CostPreview({ basic, onOpen, className }: { basic: ProjectBasic;
   );
 }
 
+const quoteUnits = AREA_UNITS.map((value) => ({
+  value,
+  label: value === "sqyd" ? "sq yd (var)" : AREA_UNIT_INFO[value].short,
+}));
+
+// Store edits in square metres so switching units never compounds display rounding.
+const sqmPerUnit = { sqm: 1, sqft: 0.09290304, sqyd: 0.83612736 };
+
+function ReraRate({ basic, unit, quote }: { basic: ProjectBasic; unit: AreaUnit; quote: number }) {
+  const project = basic.project;
+  const midpoint = pricePerArea(project, unit);
+  const [a, b] = project.areaRange;
+  const [low, high] = project.costRange;
+  const label = `RERA estimate per ${AREA_UNIT_INFO[unit].short}`;
+  if (midpoint == null || !a || !b || !low || !high) {
+    return <div className="flex justify-between text-sm text-muted-foreground"><span>{label}</span>—</div>;
+  }
+
+  // These are bounds because the filing doesn't pair individual unit prices with areas.
+  const scale = AREA_UNIT_INFO[unit].perSqm;
+  const from = Math.round(Math.min(low, high) / Math.max(a, b) / scale);
+  const to = Math.round(Math.max(low, high) / Math.min(a, b) / scale);
+  const difference = (quote / midpoint - 1) * 100;
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-1 text-sm text-muted-foreground">
+      <span className="inline-flex items-center gap-1">
+        {label}
+        {from !== to && (
+          <InfoTip label="RERA rate range">
+            The lowest price divided by the largest size and the highest price divided by the smallest
+            size give the estimated limits. RERA does not match prices to individual units here.
+            The map uses the midpoint price divided by the midpoint size, about {rupees(midpoint)} per {AREA_UNIT_INFO[unit].short}.
+          </InfoTip>
+        )}
+      </span>
+      <span className="tabular-nums">≈ {from === to ? rupees(from) : `${rupees(from)} – ${rupees(to)}`}</span>
+      <span className="w-full text-right text-xs">
+        {Math.abs(difference) < 0.05 ? "Quote matches" : `Quote is ${Math.abs(difference).toFixed(1)}% ${difference > 0 ? "above" : "below"}`}
+        {" "}the map estimate of {rupees(midpoint)}/{AREA_UNIT_INFO[unit].short}
+      </span>
+    </div>
+  );
+}
+
+function quoteSize(basic: ProjectBasic | undefined, area: number | null, unit: AreaUnit) {
+  const sizes = basic?.project.areaRange.filter((n): n is number => n != null && n > 0) ?? [];
+  const listed = sizes.length ? sizes.reduce((sum, n) => sum + n, 0) / sizes.length : null;
+  const initial = listed ?? 100 * sqmPerUnit.sqyd;
+  const size = (area ?? initial) / sqmPerUnit[unit];
+  return { sizes, listed, initial, size };
+}
+
+function UnitSizeControl({ measurement, area, unit, onArea, onUnit }: {
+  measurement: ReturnType<typeof quoteSize>;
+  area: number | null;
+  unit: AreaUnit;
+  onArea: (sqm: number) => void;
+  onUnit: (unit: AreaUnit) => void;
+}) {
+  const { sizes, listed, initial, size } = measurement;
+  const hint = area != null ? "Using your unit size"
+    : !listed ? "Example size of 100 var"
+    : sizes.length === 2 && sizes[0] !== sizes[1] ? "Midpoint of the RERA size range"
+    : "Based on the RERA unit size";
+
+  return (
+    <div className="flex flex-col gap-3">
+      <Control
+        label="Unit size"
+        labelAction={
+          <Select value={unit} items={quoteUnits} onValueChange={(v) => v && onUnit(v)}>
+            <SelectTrigger size="sm" aria-label="Quote area unit"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectGroup>
+                {quoteUnits.map(({ value, label }) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+        }
+        hint={hint}
+        value={size}
+        onChange={(n) => onArea(n * sqmPerUnit[unit])}
+        min={1}
+        max={Math.max(10, Math.ceil(3 * initial / sqmPerUnit[unit]))}
+        typeMin={0.01}
+        typeMax={1_000_000}
+        step={1}
+        decimals={2}
+      />
+    </div>
+  );
+}
+
+function RateComparison({ basic, unit, quote, purchase, ownership }: {
+  basic?: ProjectBasic;
+  unit: AreaUnit;
+  quote: number;
+  purchase: number;
+  ownership: number;
+}) {
+  const perUnit = `per ${AREA_UNIT_INFO[unit].short}`;
+  return (
+    <div className="flex flex-col gap-1.5 text-sm">
+      <div className="flex items-baseline justify-between gap-2">
+        <span>Quoted price {perUnit}</span>
+        <output className="font-semibold tabular-nums">{rupees(quote)}</output>
+      </div>
+      {basic && <ReraRate basic={basic} unit={unit} quote={quote} />}
+      <dl className="flex flex-col gap-1.5 border-t pt-2">
+        <Line
+          label={`Effective purchase price ${perUnit}`}
+          value={rupees(purchase)}
+          info="The builder’s full quote plus stamp duty, registration, GST and loan processing fees, divided by the unit size."
+        />
+        <Line
+          label={`Total ownership cost ${perUnit}`}
+          value={rupees(ownership)}
+          info="The purchase price including taxes and fees, plus interest over the full term of both the home loan and any additional loan, divided by the unit size."
+        />
+      </dl>
+    </div>
+  );
+}
+
+function RentalYield({ price, rent, onRent }: {
+  price: number;
+  rent: number;
+  onRent: (rent: number) => void;
+}) {
+  const annual = rent * 12;
+  const gross = `${((annual / price) * 100).toFixed(2)}%`;
+  return (
+    <CostSection title="Rental yield" summary={rent ? `${gross} gross` : "Optional"}>
+      <div className="flex flex-col gap-4">
+        <Control
+          label="Expected monthly rent"
+          value={rent}
+          onChange={onRent}
+          min={0}
+          max={Math.max(50000, Math.ceil(price / 1000000) * 10000)}
+          typeMax={10000000}
+          step={500}
+          decimals={0}
+          prefix="₹"
+        />
+        <dl className="grid grid-cols-2 gap-3 text-sm" aria-live="polite">
+          <div>
+            <dt className="text-muted-foreground">Annual rent</dt>
+            <dd className="font-medium tabular-nums">{rent ? rupees(annual) : "—"}</dd>
+          </div>
+          <div>
+            <dt className="text-muted-foreground">Gross rental yield</dt>
+            <dd className="font-medium tabular-nums">{rent ? gross : "—"}</dd>
+          </div>
+        </dl>
+        <p className="text-xs text-muted-foreground">
+          Annual rent divided by the full property quote. Assumes 12 months of rent and excludes
+          taxes, maintenance, purchase fees and financing costs.
+        </p>
+      </div>
+    </CostSection>
+  );
+}
+
 /**
  * What the home really costs: the amount paid to the builder, Gujarat stamp duty, registration and GST, the loan
  * processing fee, and the EMI. Laid out like a loan calculator: inputs with sliders on the left, the answer and its
@@ -529,11 +700,13 @@ export function CostPreview({ basic, onOpen, className }: { basic: ProjectBasic;
 export default function CostCard({
   basic,
   start,
+  defaultUnit = "sqyd",
   className,
 }: {
   /** The project being priced. Without it the card is the standalone calculator, starting from `start`. */
   basic?: ProjectBasic;
   start?: { price: number; cashPct: number };
+  defaultUnit?: AreaUnit;
   className?: string;
 }) {
   const { lo, hi } = basic ? listedPrices(basic) : { lo: null, hi: null };
@@ -546,11 +719,12 @@ export default function CostCard({
   const startPrice = lo ?? start?.price ?? FALLBACK_PRICE;
   const initial = {
     price: startPrice,
+    rent: 0,
     cashPct: start?.cashPct ?? 0,
     planMode: "down" as PlanMode,
     ownCash: OWN_CASH_DEFAULT,
     // The same start as the Summary preview, so "Open cost calculator" shows the EMI the preview did.
-    downPct: startDownPct(startPrice),
+    downPct: DEFAULTS.downPct as number,
     downMode: "pct" as DownMode,
     downFixed: 0,
     feePct: FEE_DEFAULT_PCT as number,
@@ -562,6 +736,10 @@ export default function CostCard({
     ready: (basic?.progress?.overall ?? 0) >= 100,
     commercialPick: false,
   };
+  const [pickedUnit, setPickedUnit] = useState<AreaUnit | null>(null);
+  const quoteUnit = pickedUnit ?? defaultUnit;
+  const [quoteArea, setQuoteArea] = useState<number | null>(null);
+  const [rent, setRent] = useState(initial.rent);
   const [price, setPrice] = useState(initial.price);
   const [cashPct, setCashPct] = useState(initial.cashPct);
   const [planMode, setPlanMode] = useState(initial.planMode);
@@ -580,6 +758,7 @@ export default function CostCard({
   // A project's type is known; on the standalone calculator the buyer says.
   const [commercialPick, setCommercialPick] = useState(initial.commercialPick);
   const current = {
+    rent,
     price,
     cashPct,
     planMode,
@@ -596,8 +775,12 @@ export default function CostCard({
     ready,
     commercialPick,
   };
-  const changed = (Object.keys(initial) as (keyof typeof initial)[]).some((k) => initial[k] !== current[k]);
+  const changed = quoteUnit !== defaultUnit || quoteArea != null ||
+    (Object.keys(initial) as (keyof typeof initial)[]).some((k) => initial[k] !== current[k]);
   const reset = () => {
+    setQuoteArea(null);
+    setPickedUnit(null);
+    setRent(initial.rent);
     setPrice(initial.price);
     setCashPct(initial.cashPct);
     setPlanMode(initial.planMode);
@@ -648,15 +831,27 @@ export default function CostCard({
   const cashShort = planMode === "cash" && plan.towardsPrice < 0;
   const spare = planMode === "cash" ? Math.max(0, ownCash - price - fees) : 0;
   const total = price + fees + home.interest + other.interest;
+  const upfront = Math.max(0, plan.towardsPrice) + fees;
+  const measurement = quoteSize(basic, quoteArea, quoteUnit);
+  const unitSize = measurement.size;
+  const comparison = (
+    <RateComparison
+      basic={basic}
+      unit={quoteUnit}
+      quote={price / unitSize}
+      purchase={(price + fees) / unitSize}
+      ownership={total / unitSize}
+    />
+  );
   const parts = { price, interest: home.interest + other.interest, charges: fees };
   const stampRate = commercial ? GUJARAT_RATES.stampDuty.commercial : GUJARAT_RATES.stampDuty.residential;
 
   const otherLoanHint = hasOther
-    ? `Banks lend at most ${Math.round(bankShare * 100)}% of the agreement value (${rupees(agreement * bankShare)}). The other ${rupees(plan.otherLoan)} is a top-up or personal loan, below.`
+    ? `Includes ${rupees(plan.otherLoan)} in additional borrowing above the ${100 - minDown}% home loan limit.`
     : null;
 
   return (
-    <Card className={className}>
+    <Card className={cn("overflow-visible", className)}>
       <CardHeader>
         <CardTitle>Cost and EMI</CardTitle>
         <CardAction>
@@ -667,22 +862,22 @@ export default function CostCard({
         </CardAction>
         <CardDescription>
           {!basic
-            ? "Enter the total a builder quoted you. Stamp duty, registration and GST use Gujarat's rates."
+            ? "Enter your quote to estimate monthly payments and upfront costs."
             : lo == null
               ? "GujRERA lists no price for this project. Enter the amount you were quoted."
-              : "Enter the total the builder quoted, including any part asked in cash, then set the cash share."}
+              : "Use the full builder quote, including any cash component."}
         </CardDescription>
       </CardHeader>
-      <CardContent className="grid grid-cols-1 gap-8 md:grid-cols-2">
-        <div className="flex flex-col gap-10">
-          <InputGroupSection title="The deal">
+      <CardContent className="grid grid-cols-1 gap-8 lg:grid-cols-2">
+        <div className="flex min-w-0 flex-col max-lg:[&_:is(input,button,summary)]:scroll-mb-20">
+          <CostSection title="Property details" expanded summary={`${inrCompact(price)} · ${+unitSize.toFixed(2)} ${AREA_UNIT_INFO[quoteUnit].short}`}>
             <Control
-              label="Total amount quoted"
+              label="Property price"
               info="Everything the builder asked for: the agreement value plus any part in cash. GujRERA shows only the agreement value the builder filed."
               hint={
                 lo == null
                   ? "Everything paid to the builder"
-                  : `Cash included · GujRERA lists ${ranged ? `${inrCompact(lo)} – ${inrCompact(hi)}` : inrCompact(lo)} on paper`
+                  : `RERA price ${ranged ? `${inrCompact(lo)} – ${inrCompact(hi)}` : inrCompact(lo)}`
               }
               value={price / LAKH}
               onChange={(n) => setPrice(round(n * LAKH, 1000))}
@@ -695,24 +890,16 @@ export default function CostCard({
               prefix="₹"
               suffix="lakh"
             />
-            <Control
-              label="Part asked in cash"
-              info="The share paid outside the agreement (on-money). It is not in the sale deed, so stamp duty is not charged on it, but no bank lends for it and the law does not protect it."
-              hint={
-                cash > 0
-                  ? `${rupees(cash)} in cash, not in the agreement`
-                  : "Outside the agreement, if the builder asks for it"
-              }
-              value={cashPct}
-              onChange={(n) => setCashPct(Math.round(n))}
-              min={0}
-              max={MAX_CASH_PCT}
-              step={1}
-              decimals={0}
-              suffix="%"
+            <UnitSizeControl
+              measurement={measurement}
+              area={quoteArea}
+              unit={quoteUnit}
+              onArea={setQuoteArea}
+              onUnit={setPickedUnit}
             />
-          </InputGroupSection>
-          <InputGroupSection title="Your loan">
+            <div className="lg:hidden">{comparison}</div>
+          </CostSection>
+          <CostSection title="Home loan" expanded summary={`${inrCompact(plan.homeLoan)} · ${rate}% · ${years} yr`}>
             <Segmented label="Plan from" value={planMode} options={PLAN_MODES} onChange={setPlanMode} wide />
             {planMode === "down" ? (
               <Control
@@ -721,8 +908,8 @@ export default function CostCard({
                 hint={
                   otherLoanHint ??
                   (downMode === "pct"
-                    ? `${rupees(downAmount)} of the agreement value · banks lend at most ${100 - minDown}% here`
-                    : `${downLabel} of the agreement value · banks lend at most ${100 - minDown}% here`)
+                    ? `${rupees(downAmount)} of the agreement value`
+                    : `${downLabel} of the agreement value`)
                 }
                 warn={hasOther}
                 labelAction={
@@ -730,6 +917,7 @@ export default function CostCard({
                 }
                 {...(downMode === "pct"
                   ? {
+                      presets: [10, 20, 25, 30, 50],
                       value: downPct,
                       onChange: (n: number) => setDownPct(Math.round(n)),
                       min: 0,
@@ -751,7 +939,7 @@ export default function CostCard({
               />
             ) : (
               <Control
-                label="Cash you have"
+                label="Available savings"
                 info="All the money you can put in. It pays stamp duty, registration, GST and the processing fee first, then goes towards the price; the calculator borrows whatever is left."
                 hint={
                   cashShort
@@ -774,6 +962,7 @@ export default function CostCard({
             <Control
               label="Interest rate"
               info="Your bank's home-loan rate. Most are floating: when the rate changes, banks usually change the tenure first and the EMI only if you ask."
+              presets={[7.5, 8, 8.5, 9]}
               value={rate}
               onChange={(n) => setRate(round(n, 0.05))}
               min={6}
@@ -784,7 +973,8 @@ export default function CostCard({
             />
             <Control
               label="Loan tenure"
-              info="How long you repay. A longer tenure lowers the EMI but adds more interest in total; the bar above shows how much."
+              info="How long you repay. A longer tenure lowers the EMI but adds more interest in total; the cost breakdown shows how much."
+              presets={[10, 15, 20, 25, 30]}
               value={years}
               onChange={(n) => setYears(Math.round(n))}
               min={1}
@@ -793,21 +983,30 @@ export default function CostCard({
               decimals={0}
               suffix="years"
             />
+          </CostSection>
+          <h3 className="pt-5 pb-2 text-xs font-medium text-muted-foreground">Advanced options</h3>
+          <CostSection title="Cash component" summary={cash ? `${cashPct}% · ${inrCompact(cash)}` : "None"}>
             <Control
-              label="Processing fee"
-              info="A one-time charge for sanctioning the loan, usually 0.5–1.5% of it. Banks deduct it or ask for it upfront, so it comes from your cash."
-              hint={borrowed > 0 ? `${rupees(plan.fee)} on ${rupees(borrowed)} borrowed, paid from your cash` : "Charged on the amount borrowed"}
-              value={feePct}
-              onChange={(n) => setFeePct(round(n, 0.05))}
+              label="Cash component"
+              info="The share paid outside the agreement (on-money). It is not in the sale deed, so stamp duty is not charged on it, but no bank lends for it and the law does not protect it."
+              hint={
+                cash > 0
+                  ? `${rupees(cash)} in cash, not in the agreement`
+                  : "Outside the agreement, if the builder asks for it"
+              }
+              value={cashPct}
+              onChange={(n) => setCashPct(Math.round(n))}
               min={0}
-              max={3}
-              step={0.05}
-              decimals={2}
+              max={MAX_CASH_PCT}
+              step={1}
+              decimals={0}
               suffix="%"
             />
-          </InputGroupSection>
-          {hasOther && (
-            <InputGroupSection title="Other loan (top-up or personal)">
+          </CostSection>
+          <CostSection title="Additional loan" summary={hasOther ? `${inrCompact(plan.otherLoan)} · ${otherRate}% · ${otherYears} yr` : "None needed"}>
+              <p className="text-xs text-muted-foreground">
+                {hasOther ? "Estimated top-up or personal loan for the amount above the home loan limit." : "These terms apply only if the amount borrowed exceeds the home loan limit."}
+              </p>
               <Control
                 label="Interest rate"
                 info="A top-up or personal loan costs more than a home loan, and personal-loan interest gets no home-loan tax benefit."
@@ -831,9 +1030,8 @@ export default function CostCard({
                 decimals={0}
                 suffix="years"
               />
-            </InputGroupSection>
-          )}
-          <InputGroupSection title="Charges" tight>
+          </CostSection>
+          <CostSection title="Taxes & government charges" summary={inrCompact(cost.charges)}>
             <Label className="flex min-h-8 cursor-pointer items-start gap-2 font-normal">
               <Checkbox className="mt-0.5" checked={womenOnly} onCheckedChange={setWomenOnly} />
               <span className="flex flex-col gap-0.5">
@@ -844,7 +1042,7 @@ export default function CostCard({
             <Label className="flex min-h-8 cursor-pointer items-start gap-2 font-normal">
               <Checkbox className="mt-0.5" checked={ready} onCheckedChange={setReady} />
               <span className="flex flex-col gap-0.5">
-                Ready to move, occupancy certificate received
+                Ready to move (occupancy certificate received)
                 <span className="text-xs text-muted-foreground">No GST</span>
               </span>
             </Label>
@@ -857,13 +1055,32 @@ export default function CostCard({
                 </span>
               </Label>
             )}
-          </InputGroupSection>
+          </CostSection>
+          <CostSection title="Processing fee" summary={`${feePct}% · ${rupees(plan.fee)}`}>
+            <Control
+              label="Processing fee"
+              info="A one-time charge for sanctioning the loan, usually 0.5–1.5% of it. Banks deduct it or ask for it upfront, so it comes from your cash."
+              hint={borrowed > 0 ? `${rupees(plan.fee)} on ${rupees(borrowed)} borrowed, paid from your cash` : "Charged on the amount borrowed"}
+              value={feePct}
+              onChange={(n) => setFeePct(round(n, 0.05))}
+              min={0}
+              max={3}
+              step={0.05}
+              decimals={2}
+              suffix="%"
+            />
+          </CostSection>
+          <RentalYield price={price} rent={rent} onRent={setRent} />
+          <dl aria-live="polite" className="sticky bottom-0 z-10 grid grid-cols-3 gap-2 border-y bg-card py-3 text-xs tabular-nums lg:hidden">
+            <div><dt className="text-muted-foreground">Monthly EMI</dt><dd className="font-semibold">{rupees(emiTotal)}</dd></div>
+            <div><dt className="text-muted-foreground">Upfront</dt><dd className="font-semibold">{inrCompact(upfront)}</dd></div>
+            <div><dt className="text-muted-foreground">Total cost</dt><dd className="font-semibold">{inrCompact(total)}</dd></div>
+          </dl>
         </div>
 
-        <div className="flex flex-col gap-5">
-          {/* The two numbers everything else hangs on: what goes out monthly, and the whole price, with the value
-              on paper under it when part is asked in cash. */}
-          <dl className="grid grid-cols-2 gap-4" aria-live="polite">
+        <div className="flex min-w-0 flex-col gap-4 self-start lg:sticky lg:top-4">
+          <h3 className="text-sm font-medium lg:hidden">Loan and upfront costs</h3>
+          <dl className="grid gap-2 text-sm" aria-live="polite">
             <Headline
               label="Monthly EMI"
               info="Equated monthly instalment: the same amount every month. It covers interest first, and more of it goes to the loan itself as the years pass; open Year-by-year EMIs below to see the split."
@@ -872,35 +1089,26 @@ export default function CostCard({
                 borrowed <= 0
                   ? "Paying the full price upfront"
                   : hasOther
-                    ? `${rupees(home.emi)} home loan + ${rupees(other.emi)} other loan`
+                    ? `${rupees(home.emi)} home loan + ${rupees(other.emi)} additional loan`
                     : `${home.months} months on a ${inrCompact(plan.homeLoan)} loan`
               }
             />
-            <Headline
-              label="Total value"
-              info="Everything you pay the builder. The agreement value is the part written in the sale deed; stamp duty, registration, GST and the home loan all go by it."
-              value={rupees(price)}
-              note={cash > 0 ? `Agreement value ${rupees(agreement)} · ${cashPct}% less` : "All of it in the agreement"}
-              warn={cash > 0}
-            />
+            <Line label="Cash needed upfront" value={rupees(upfront)} />
+            <Line label="Total loan" value={rupees(borrowed)} />
+            {borrowed > 0 && (
+              <div className="lg:hidden">
+                <Line label="Home loan EMI" value={rupees(home.emi)} />
+                {hasOther && <Line label="Additional loan EMI" value={rupees(other.emi)} />}
+              </div>
+            )}
+            {hasOther && <Line label="Includes additional loan" value={rupees(plan.otherLoan)} />}
+            {cashShort && <Line label="Savings shortfall" value={rupees(-plan.towardsPrice)} strong />}
+            <Line label="Total ownership cost" value={rupees(total)} strong />
           </dl>
-
+          <div className="hidden lg:block">{comparison}</div>
           <div className="flex flex-col gap-3">
-            <p className="text-xs text-muted-foreground">
-              Total you pay <span className="font-medium text-foreground tabular-nums">{inrCompact(total)}</span>
-            </p>
-            <div className="flex h-3 w-full gap-0.5" role="img" aria-label="Split of the total cost, listed below">
-              {PARTS.map((part) =>
-                parts[part.key] > 0 ? (
-                  <div
-                    key={part.key}
-                    title={`${part.label}: ${inrCompact(parts[part.key])}`}
-                    className={cn("h-full first:rounded-l-sm last:rounded-r-sm", part.swatch)}
-                    style={{ width: `${(parts[part.key] / total) * 100}%` }}
-                  />
-                ) : null,
-              )}
-            </div>
+            <h3 className="text-sm font-medium">Cost breakdown</h3>
+            <CostSplitChart parts={parts} />
             <ul className="flex flex-col gap-1.5 text-sm">
               {PARTS.map((part) => (
                 <li key={part.key} className="flex items-center gap-2">
@@ -915,68 +1123,70 @@ export default function CostCard({
             </ul>
           </div>
 
-          <Separator />
-
-          <div className="flex flex-col gap-2 text-sm">
-            <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <WalletIcon aria-hidden className="size-3.5" />
-              {planMode === "down" ? "Cash needed before possession" : "Where your cash goes"}
-            </p>
-            <dl className="flex flex-col gap-1.5">
-              {planMode === "down" ? (
-                <>
-                  {cash > 0 && <Line label={`Cash part (${cashPct}%)`} value={rupees(cash)} />}
-                  <Line label={`Down payment (${downLabel})`} value={rupees(downAmount)} />
-                </>
-              ) : (
-                <Line label="Towards the price" value={rupees(Math.max(0, plan.towardsPrice))} />
-              )}
-              <Line
-                label={`Stamp duty (${pct(stampRate)})`}
-                value={rupees(cost.stampDuty)}
-                info="Gujarat's tax on the sale deed: 3.5% plus a 40% surcharge on homes. It is charged on the agreement value or the jantri (government rate) value, whichever is higher."
-              />
-              <Line
-                label={womenOnly ? "Registration (waived)" : `Registration (${pct(GUJARAT_RATES.registration)})`}
-                value={rupees(cost.registration)}
-                info="1% to register the deed at the sub-registrar's office. Waived when every buyer on the deed is a woman."
-              />
-              <Line
-                label={`GST (${pct(cost.gstRate)})`}
-                value={rupees(cost.gst)}
-                info="5% on a home still being built, 1% on an affordable one (up to ₹45 lakh and 90 m² carpet), none on a ready home with its occupancy certificate."
-              />
-              <Line label={`Processing fee (${+feePct.toFixed(2)}%)`} value={rupees(plan.fee)} />
-              <Line
-                label={planMode === "down" ? "Total upfront" : "Your cash"}
-                value={rupees(planMode === "down" ? plan.ownCash : ownCash)}
-                strong
-              />
-              {spare > 0 && <Line label="Left over" value={rupees(spare)} />}
-            </dl>
-          </div>
-
-          {borrowed > 0 && (
+          <CostSection title="Detailed breakdown" summary={inrCompact(total)}>
             <div className="flex flex-col gap-2 text-sm">
               <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <LandmarkIcon aria-hidden className="size-3.5" />
-                Borrowed
+                <WalletIcon aria-hidden className="size-3.5" />
+                {planMode === "down" ? "Cash needed before possession" : "Where your cash goes"}
               </p>
               <dl className="flex flex-col gap-1.5">
-                <Line
-                  label={`Home loan · ${+rate.toFixed(2)}%, ${years} yr`}
-                  value={`${rupees(plan.homeLoan)} · ${rupees(home.emi)}/mo`}
-                />
-                {hasOther && (
-                  <Line
-                    label={`Other loan · ${+otherRate.toFixed(2)}%, ${otherYears} yr`}
-                    value={`${rupees(plan.otherLoan)} · ${rupees(other.emi)}/mo`}
-                  />
+                <Line label="Property value" value={rupees(price)} />
+                {cash > 0 && <Line label="Agreement value" value={rupees(agreement)} />}
+                {planMode === "down" ? (
+                  <>
+                    {cash > 0 && <Line label={`Cash part (${cashPct}%)`} value={rupees(cash)} />}
+                    <Line label={`Down payment (${downLabel})`} value={rupees(downAmount)} />
+                  </>
+                ) : (
+                  <Line label="Towards the price" value={rupees(Math.max(0, plan.towardsPrice))} />
                 )}
-                <Line label="Total borrowed" value={rupees(borrowed)} strong />
+                <Line
+                  label={`Stamp duty (${pct(stampRate)})`}
+                  value={rupees(cost.stampDuty)}
+                  info="Gujarat's tax on the sale deed: 3.5% plus a 40% surcharge on homes. It is charged on the agreement value or the jantri (government rate) value, whichever is higher."
+                />
+                <Line
+                  label={womenOnly ? "Registration (waived)" : `Registration (${pct(GUJARAT_RATES.registration)})`}
+                  value={rupees(cost.registration)}
+                  info="1% to register the deed at the sub-registrar's office. Waived when every buyer on the deed is a woman."
+                />
+                <Line
+                  label={`GST (${pct(cost.gstRate)})`}
+                  value={rupees(cost.gst)}
+                  info="5% on a home still being built, 1% on an affordable one (up to ₹45 lakh and 90 m² carpet), none on a ready home with its occupancy certificate."
+                />
+                <Line label={`Processing fee (${+feePct.toFixed(2)}%)`} value={rupees(plan.fee)} />
+                <Line
+                  label={planMode === "down" ? "Total upfront" : "Available savings"}
+                  value={rupees(planMode === "down" ? plan.ownCash : ownCash)}
+                  strong
+                />
+                {spare > 0 && <Line label="Left over" value={rupees(spare)} />}
               </dl>
             </div>
-          )}
+
+            {borrowed > 0 && (
+              <div className="flex flex-col gap-2 text-sm">
+                <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <LandmarkIcon aria-hidden className="size-3.5" />
+                  Borrowed
+                </p>
+                <dl className="flex flex-col gap-1.5">
+                  <Line
+                    label={`Home loan · ${+rate.toFixed(2)}%, ${years} yr`}
+                    value={`${rupees(plan.homeLoan)} · ${rupees(home.emi)}/mo`}
+                  />
+                  {hasOther && (
+                    <Line
+                      label={`Other loan · ${+otherRate.toFixed(2)}%, ${otherYears} yr`}
+                      value={`${rupees(plan.otherLoan)} · ${rupees(other.emi)}/mo`}
+                    />
+                  )}
+                  <Line label="Total borrowed" value={rupees(borrowed)} strong />
+                </dl>
+              </div>
+            )}
+          </CostSection>
         </div>
 
         {borrowed > 0 && (
@@ -987,7 +1197,7 @@ export default function CostCard({
         )}
 
         {cash > 0 && (
-          <Alert variant="destructive" role="status" className="md:col-span-2">
+          <Alert variant="destructive" role="status" className="lg:col-span-2">
             <TriangleAlertIcon />
             <AlertTitle>Cash outside the agreement is not legal, and the risk is yours</AlertTitle>
             <AlertDescription>
@@ -1017,7 +1227,7 @@ export default function CostCard({
           </Alert>
         )}
 
-        <p className="flex gap-1.5 text-xs text-muted-foreground md:col-span-2">
+        <p className="flex gap-1.5 text-xs text-muted-foreground lg:col-span-2">
           <InfoIcon aria-hidden className="mt-px size-3.5 shrink-0" />
           <span>
             Estimate. Stamp duty is charged on the agreement value or the jantri value, whichever is higher, so it can

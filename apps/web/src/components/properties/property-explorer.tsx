@@ -12,7 +12,10 @@ import {
   Loader2Icon,
   LocateFixedIcon,
   MapIcon,
-  PanelLeftIcon,
+  MaximizeIcon,
+  MinimizeIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
   SlidersHorizontalIcon,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -48,6 +51,7 @@ import MobileSearch from "./mobile-search";
 import PlaceSearch, { type Place } from "./place-search";
 import { boundsOf } from "@/components/map/geo";
 
+import MapSplit from "./map-divider";
 import PropertyMap, { type MapPick } from "./property-map";
 import PropertyFilters from "./property-filters";
 import PropertyPreview from "./property-preview";
@@ -93,6 +97,17 @@ export default function PropertyExplorer({
     const prefs = readPreferences();
     return { ...prefs, ...readUrlFilters(prefs) };
   });
+  const [fullscreen, setFullscreen] = useState(false);
+  const [width, setWidth] = useState(() => {
+    try { return Math.max(25, Math.min(65, Number(localStorage.getItem("niveshghar:map-width")) || 42)); }
+    catch { return 42; }
+  });
+  useEffect(() => {
+    const timeout = setTimeout(() => {
+      try { localStorage.setItem("niveshghar:map-width", String(width)); } catch { /* Optional preference. */ }
+    }, 180);
+    return () => clearTimeout(timeout);
+  }, [width]);
   const [collapsed, setCollapsed] = useState(remembered.collapsed);
   // Phones show the list or the map, not both. Saved projects start on the list, the map on the map.
   const [mobileList, setMobileList] = useState(() =>
@@ -112,10 +127,13 @@ export default function PropertyExplorer({
       // Private windows can refuse storage; the choice then lasts until the page is reloaded.
     }
   };
-  // Decides how many markers the server sends. It only needs reading once: a phone stays a phone.
-  const [compact] = useState(
-    () => window.matchMedia("(max-width: 767px)").matches,
-  );
+  const [compact, setCompact] = useState(() => window.matchMedia("(max-width: 767px)").matches);
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 767px)");
+    const update = () => setCompact(media.matches);
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
   const [sort, setSort] = useState<SortKey>(remembered.sort);
   const [panelOpen, setPanelOpen] = useState(remembered.panelOpen);
   const [filters, setFilters] = useState<FilterState>(remembered.filters);
@@ -130,6 +148,14 @@ export default function PropertyExplorer({
     if (Number.isInteger(linked) && linked > 0) return linked;
     return listOnly ? null : (readSlot(scope).selectedId ?? null);
   });
+  useEffect(() => {
+    if (!fullscreen) return;
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.defaultPrevented && selectedId == null) setFullscreen(false);
+    };
+    window.addEventListener("keydown", escape);
+    return () => window.removeEventListener("keydown", escape);
+  }, [fullscreen, selectedId]);
   const [focus, setFocus] = useState<{ lat: number; lng: number } | null>(null);
   // The last project picked: it may be in neither the page of the list nor the map's groups.
   const [picked, setPicked] = useState<MapPick | null>(null);
@@ -189,6 +215,12 @@ export default function PropertyExplorer({
     ),
     enabled: !savedMode && (!browsing || !!debouncedView),
   });
+  const [visit, setVisit] = useState("");
+  const entries = useQuery({
+    ...trpc.rera.shortlist.queryOptions({ owner: session?.user.id ?? "" }),
+    enabled: savedMode && signedIn,
+  });
+  const notes = new Map(entries.data?.map((entry) => [entry.id, entry]));
   const savedQuery = useQuery({
     ...trpc.rera.saved.queryOptions({ criteria: toCriteria(filters) }),
     placeholderData: keepPreviousData,
@@ -220,18 +252,18 @@ export default function PropertyExplorer({
   const needle = draft.trim().toLowerCase();
   const regNeedle = needle.replace(/[^a-z0-9]/g, "");
   const savedMarkers = savedData?.markers ?? [];
-  const savedResults = sortProperties(
-    savedMarkers.filter(
-      (p) =>
-        !needle ||
-        (!!regNeedle && p.regNo?.toLowerCase().replace(/[^a-z0-9]/g, "").includes(regNeedle)) ||
-        [p.name, p.promoter, p.address].some((f) =>
-          f?.toLowerCase().includes(needle),
-        ),
-    ),
-    sort,
-    inventory,
-  );
+  const candidates = (savedData?.candidates ?? []).filter(({ project: p }) =>
+    (!visit || (notes.get(p.id)?.status ?? "Uncategorized") === visit) &&
+    (!needle || (regNeedle && p.regNo?.toLowerCase().replace(/[^a-z0-9]/g, "").includes(regNeedle)) ||
+      [p.name, p.promoter, p.address].some((f) => f?.toLowerCase().includes(needle))));
+  const eligible = new Set(candidates.filter((r) => !r.exclusions.length).map((r) => r.project.id));
+  const savedResults = sortProperties(savedMarkers.filter((p) => eligible.has(p.id)), sort, inventory);
+  const propertyCounts = savedMode ? candidates.reduce<Record<string, number>>((counts, row) => {
+    if (row.exclusions.every((label) => label === "Property type")) {
+      for (const type of row.project.propertyTypes ?? []) counts[type] = (counts[type] ?? 0) + 1;
+    }
+    return counts;
+  }, {}) : data?.counts.byProperty;
   const listItems = listPages.flatMap((page) => page.items);
   // The server sorts and pages the map's list. Saved projects are few and all in the browser already.
   const savedShown = PAGE_SIZE * (pages.scope === scope ? pages.count : 1);
@@ -291,10 +323,16 @@ export default function PropertyExplorer({
     if (!savedMode && !browsing) router.push("/map");
   };
 
-  return (
-    <div className="flex h-full w-full max-md:relative max-md:isolate max-md:flex-col">
+  const sidebar = (
       <PropertySidebar
         mode={mode}
+        notes={notes}
+        notesError={entries.isError}
+        visit={visit}
+        onVisit={setVisit}
+        shareIds={savedResults.map((p) => p.id)}
+        propertyCounts={propertyCounts}
+        exclusions={savedMode ? [...new Set(candidates.flatMap((r) => r.exclusions))] : data?.counts.exclusions}
         browsing={browsing}
         needsLogin={needsLogin}
         loading={loading}
@@ -336,7 +374,7 @@ export default function PropertyExplorer({
         }}
         closeMatch={data?.closeMatch ?? false}
         hiddenByFilters={
-          savedMode ? (savedData?.total ?? 0) - savedMarkers.length : Math.max(0, (data?.counts.total ?? 0) - matching)
+          savedMode ? candidates.length - savedResults.length : Math.max(0, (data?.counts.total ?? 0) - matching)
         }
         selectedId={selectedId}
         onSelect={listOnly ? undefined : select}
@@ -360,14 +398,12 @@ export default function PropertyExplorer({
             ? savedResults.length - located.length
             : (data?.counts.unlocated ?? 0)
         }
-        collapsed={collapsed}
-        mobileList={mobileList}
+        collapsed={collapsed || fullscreen}
+        mobileList={mobileList && !fullscreen}
       />
-      {listOnly && signedIn && selectedId != null && (
-        <PropertyPreview key={selectedId} id={selectedId} onClose={closePreview} takeFocus />
-      )}
-      {!listOnly && (
-      <div className="@container relative isolate min-w-0 flex-1">
+  );
+  const map = (
+      <div className="@container relative isolate h-full min-w-0 flex-1">
         <PropertyMap
           properties={markers}
           clusters={savedMode ? [] : (data?.clusters ?? [])}
@@ -403,6 +439,7 @@ export default function PropertyExplorer({
             key={selectedId}
             id={selectedId}
             onClose={closePreview}
+            mobile={compact}
             takeFocus={previewFocus}
           />
         )}
@@ -416,22 +453,45 @@ export default function PropertyExplorer({
             {loading ? "Loading projects…" : "Updating projects…"}
           </div>
         )}
+        <Button variant="outline" size="icon"
+          className="absolute top-14 left-1 z-[1000] bg-background shadow-md max-md:top-3 max-md:left-3"
+          aria-label={fullscreen ? "Exit fullscreen map" : "Fullscreen map"}
+          title={fullscreen ? "Exit fullscreen map (Esc)" : "Fullscreen map"}
+          onClick={() => setFullscreen(!fullscreen)}>
+          {fullscreen ? <MinimizeIcon /> : <MaximizeIcon />}
+        </Button>
         {/* Tab attached to the sidebar's right edge; same surface colors as the sidebar. */}
-        <Button
+        {!fullscreen && <Button
           variant="outline"
           size="icon"
-          // 12px down and 32px tall: level with the sidebar's search box and the map's place search.
-          className="absolute top-3 left-0 z-[1000] rounded-l-none max-md:hidden border-l-0 border-border bg-background shadow-md hover:bg-muted dark:border-border dark:bg-background dark:hover:bg-muted"
-          aria-label={collapsed ? "Show sidebar" : "Hide sidebar"}
+          className="absolute inset-y-0 left-0 z-[1000] my-auto h-14 w-6 active:not-aria-[haspopup]:translate-y-0 rounded-r-lg rounded-l-none max-md:hidden border-l-0 border-border bg-background shadow-md hover:bg-muted dark:border-border dark:bg-background dark:hover:bg-muted"
+          aria-label={collapsed ? "Show project sidebar" : "Hide project sidebar"}
+          aria-controls="project-sidebar"
+          title={collapsed ? "Show project sidebar" : "Hide project sidebar"}
           aria-expanded={!collapsed}
           onClick={() => setCollapsed((c) => !c)}
         >
-          <PanelLeftIcon />
-        </Button>
+          {collapsed ? <ChevronRightIcon /> : <ChevronLeftIcon />}
+        </Button>}
       </div>
+  );
+  return (
+    <div className={fullscreen ? "fixed inset-0 z-40 flex bg-background" : "relative flex h-full w-full overflow-clip max-md:isolate max-md:flex-col"}>
+      {listOnly || compact ? (
+        <>
+          {sidebar}
+          {!listOnly && map}
+          {listOnly && signedIn && selectedId != null && (
+            <PropertyPreview key={selectedId} id={selectedId} onClose={closePreview} takeFocus mobile={compact} />
+          )}
+        </>
+      ) : (
+        <MapSplit sidebar={sidebar} hidden={collapsed || fullscreen} width={width} onWidth={setWidth}>
+          {map}
+        </MapSplit>
       )}
       {/* Below the map rather than over it, so the map's logo and terms stay visible as Google requires. */}
-      {!savedMode && (
+      {!fullscreen && !savedMode && (
         <div className="flex h-14 shrink-0 items-center gap-1.5 border-t bg-background px-2 md:hidden">
           <MobileSearch
             className="min-w-0 flex-1"
@@ -506,6 +566,7 @@ export default function PropertyExplorer({
               filters={filters}
               unit={unit}
               typeCounts={typeCounts}
+              propertyCounts={propertyCounts}
               active={activeFilterCount(filters)}
               onChange={setFilters}
               onClear={() => clearFilters(filters, setFilters)}
@@ -520,7 +581,7 @@ export default function PropertyExplorer({
           </DialogContent>
       </Dialog>
       {/* The sheet covers this spot while a project is open, and has its own close button. */}
-      {savedMode && !listOnly && (mobileList || selectedId == null) && (
+      {!fullscreen && savedMode && !listOnly && (mobileList || selectedId == null) && (
         <Button
           size="lg"
           className="absolute bottom-4 left-1/2 z-20 -translate-x-1/2 shadow-lg active:not-aria-[haspopup]:-translate-x-1/2 md:hidden"

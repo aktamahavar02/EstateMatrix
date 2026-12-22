@@ -1,4 +1,9 @@
 "use client";
+import { useState } from "react";
+import {
+  AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogCancel, AlertDialogAction,
+} from "@niveshghar/ui/components/alert-dialog";
 import { Button } from "@niveshghar/ui/components/button";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { BookmarkIcon } from "lucide-react";
@@ -19,6 +24,7 @@ export default function SaveButton({
   labelled?: boolean;
   className?: string;
 }) {
+  const [confirming, setConfirming] = useState(false);
   const router = useRouter();
   const pathname = usePathname();
   const { data: session, isPending } = authClient.useSession();
@@ -46,6 +52,7 @@ export default function SaveButton({
       onSettled: () =>
         Promise.all([
           queryClient.invalidateQueries({ queryKey: idsKey }),
+          queryClient.invalidateQueries({ queryKey: trpc.rera.shortlist.pathKey() }),
           queryClient.invalidateQueries({ queryKey: trpc.rera.saved.queryKey() }),
         ]),
     }),
@@ -58,22 +65,41 @@ export default function SaveButton({
       toast("Log in to save properties", { action: { label: "Log in", onClick: () => router.push(loginHref(pathname)) } });
       return;
     }
-    mutation.mutate({ id: projectId, saved: !saved });
+    if (saved) setConfirming(true);
+    else mutation.mutate({ id: projectId, saved: true });
   };
 
   const label = saved ? "Remove from saved" : "Save property";
   return (
-    <Button
-      variant={labelled ? "outline" : "ghost"}
-      size={labelled ? "sm" : "icon-sm"}
-      className={className}
-      aria-label={label}
-      aria-pressed={saved}
-      title={label}
-      onClick={toggle}
-    >
-      <BookmarkIcon data-icon={labelled ? "inline-start" : undefined} className={saved ? "fill-current" : undefined} />
-      {labelled && (saved ? "Saved" : "Save")}
-    </Button>
+    <AlertDialog open={confirming} onOpenChange={setConfirming}>
+      <Button
+        variant={labelled ? "outline" : "ghost"}
+        size={labelled ? "sm" : "icon-sm"}
+        className={className}
+        aria-label={label}
+        aria-pressed={saved}
+        title={label}
+        disabled={mutation.isPending || (signedIn && ids.isPending)}
+        onClick={toggle}
+      >
+        <BookmarkIcon data-icon={labelled ? "inline-start" : undefined} className={saved ? "fill-current" : undefined} />
+        {labelled && (saved ? "Saved" : "Save")}
+      </Button>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Remove this project from Saved?</AlertDialogTitle>
+          <AlertDialogDescription>
+            Removing this project also deletes your private notes and visit status. This cannot be undone.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogAction variant="destructive" onClick={() => {
+            setConfirming(false);
+            mutation.mutate({ id: projectId, saved: false });
+          }}>Remove project</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }

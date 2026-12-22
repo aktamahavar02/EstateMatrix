@@ -1,4 +1,6 @@
 "use client";
+import { DetailColumns } from "./detail-columns";
+import dynamic from "next/dynamic";
 import { fetchDetail } from "@niveshghar/api/rera/detail-fetch";
 import { Badge } from "@niveshghar/ui/components/badge";
 import { Button } from "@niveshghar/ui/components/button";
@@ -10,7 +12,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@niveshghar/ui/components/card";
-import { Progress } from "@niveshghar/ui/components/progress";
+import { MetricBar } from "@/components/metric-bar";
 import { Separator } from "@niveshghar/ui/components/separator";
 import {
   Select,
@@ -37,7 +39,7 @@ import { authClient } from "@/lib/auth-client";
 import { loginHref } from "@/lib/login-redirect";
 import { queryClient, trpc, trpcClient } from "@/utils/trpc";
 
-import { filingSummary, fmtDate, toDate, type ProjectDetail, type Quarter } from "./detail";
+import { filingSummary, fmtDate, type ProjectDetail, type Quarter } from "./detail";
 import { photoUrl } from "./photos";
 import { PdfPages } from "./pdf-pages";
 import type { Property } from "./types";
@@ -90,6 +92,7 @@ export function useDetail(p: Property): DetailState {
         queryClient.invalidateQueries({
           queryKey: trpc.rera.basic.queryKey({ id: p.id }),
         }),
+        queryClient.invalidateQueries({ queryKey: trpc.rera.sales.queryKey({ id: p.id }) }),
       ]);
       return outcome;
     },
@@ -237,7 +240,7 @@ export function SummaryExtras({ d }: { d: ProjectDetail | null | undefined }) {
     return (
       <>
         <CardSkeleton rows={2} />
-        <CardSkeleton rows={2} className="lg:col-span-2" />
+        <CardSkeleton rows={2} />
       </>
     );
   }
@@ -261,8 +264,7 @@ export function SummaryExtras({ d }: { d: ProjectDetail | null | undefined }) {
         </Card>
       )}
 
-      {/* With amenities the row above is full, so this one takes a row of its own. */}
-      <Card className={cn(hasAmenities && "lg:col-span-2")}>
+      <Card>
         <CardHeader>
           <CardTitle>Project details</CardTitle>
           <CardDescription className="flex flex-wrap items-center gap-1.5">
@@ -276,12 +278,7 @@ export function SummaryExtras({ d }: { d: ProjectDetail | null | undefined }) {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <dl
-            className={cn(
-              "grid grid-cols-2 gap-4",
-              hasAmenities && "lg:grid-cols-4",
-            )}
-          >
+          <dl className="grid grid-cols-2 gap-4">
             <Row label="Start date">{fmtDate(d.start)}</Row>
             <Row label="End date">{fmtDate(d.end)}</Row>
             {d.extendedEnd && (
@@ -1067,7 +1064,7 @@ function ProgressHero({ d }: { d: ProjectDetail }) {
   const elapsed = s?.timeElapsed ?? null;
   const ahead = elapsed != null ? overall >= elapsed : null;
   return (
-    <Card className="bg-primary/5 ring-primary/30">
+    <Card className="min-w-0 self-stretch bg-primary/5 ring-primary/30">
       <CardHeader>
         <CardDescription>Construction progress</CardDescription>
         <CardTitle className="flex items-baseline gap-2 text-3xl font-semibold text-primary">
@@ -1084,7 +1081,7 @@ function ProgressHero({ d }: { d: ProjectDetail }) {
         {s?.label && <CardDescription>{s.label}</CardDescription>}
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        <Progress value={overall} />
+        <MetricBar metric="construction" value={overall} label="Construction completed" detail={elapsed == null ? undefined : `${pct(elapsed)} of time elapsed`} />
         <div className="grid grid-cols-3 gap-2">
           <Tile
             label="Time elapsed"
@@ -1111,116 +1108,21 @@ function ProgressHero({ d }: { d: ProjectDetail }) {
   );
 }
 
+const ProgressArea = dynamic(() => import("@niveshghar/ui/components/progress-area"), {
+  ssr: false,
+  loading: () => <Skeleton className="h-48 w-full" />,
+});
+
 function TrendChart({ points }: { points: ProjectDetail["trend"] }) {
   if (points.length < 2) return null;
-  const W = 320;
-  const H = 110;
-  const pad = { l: 28, r: 8, t: 8, b: 20 };
-  const x = (i: number) =>
-    pad.l + (i * (W - pad.l - pad.r)) / (points.length - 1);
-  const y = (v: number) => pad.t + ((100 - v) * (H - pad.t - pad.b)) / 100;
-  // About five dates fit under the chart; always the last, unless it would crowd the one before.
-  const step = Math.ceil(points.length / 5);
-  const last = points.length - 1;
-  const labelled = (i: number) => i === last || (i % step === 0 && last - i >= step / 2);
-  const now = Date.now();
-  const future = points.map((pt) => {
-    const t = toDate(`1 ${pt.label}`)?.getTime();
-    return t != null && t > now;
-  });
-  const lastActual = future.lastIndexOf(false);
-  const actual = points
-    .slice(0, lastActual + 1)
-    .map((pt, i) => `${x(i)},${y(pt.value)}`);
-  const planned = points
-    .slice(Math.max(lastActual, 0))
-    .map((pt, i) => `${x(i + Math.max(lastActual, 0))},${y(pt.value)}`);
   return (
-    <Card>
+    <Card className="min-w-0 self-stretch">
       <CardHeader>
         <CardTitle>Progress over time</CardTitle>
-        <CardDescription>
-          Work done reported each quarter. Dashed = planned.
-        </CardDescription>
+        <CardDescription>Quarterly construction progress. Dashed lines show planned work.</CardDescription>
       </CardHeader>
       <CardContent>
-        <svg
-          viewBox={`0 0 ${W} ${H}`}
-          className="w-full text-primary"
-          role="img"
-          aria-label="Quarterly progress chart"
-        >
-          {[0, 50, 100].map((g) => (
-            <g key={g}>
-              <line
-                x1={pad.l}
-                x2={W - pad.r}
-                y1={y(g)}
-                y2={y(g)}
-                className="stroke-border"
-                strokeWidth={1}
-              />
-              <text
-                x={pad.l - 4}
-                y={y(g) + 3}
-                textAnchor="end"
-                className="fill-muted-foreground"
-                fontSize={9}
-              >
-                {g}%
-              </text>
-            </g>
-          ))}
-          {actual.length > 0 && (
-            <>
-              <polygon
-                points={`${x(0)},${y(0)} ${actual.join(" ")} ${x(lastActual)},${y(0)}`}
-                className="fill-primary/10"
-              />
-              <polyline
-                points={actual.join(" ")}
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={2}
-              />
-            </>
-          )}
-          {planned.length > 1 && (
-            <polyline
-              points={planned.join(" ")}
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={1.5}
-              strokeDasharray="3 3"
-            />
-          )}
-          {points.map((pt, i) => (
-            <g key={i}>
-              <circle
-                cx={x(i)}
-                cy={y(pt.value)}
-                r={3}
-                className={
-                  future[i] ? "fill-background stroke-primary" : "fill-primary"
-                }
-              >
-                <title>{`${pt.label}: ${pt.value}%`}</title>
-              </circle>
-              {labelled(i) && (
-                <text
-                  x={x(i)}
-                  y={H - 6}
-                  textAnchor={i === 0 ? "start" : i === points.length - 1 ? "end" : "middle"}
-                  className="fill-muted-foreground"
-                  fontSize={9}
-                >
-                  {pt.label.split(" ")[0].slice(0, 3)}{" "}
-                  {pt.label.split(" ")[1]?.slice(2)}
-                </text>
-              )}
-            </g>
-          ))}
-        </svg>
+        <ProgressArea points={points} />
       </CardContent>
     </Card>
   );
@@ -1250,14 +1152,14 @@ function Stages({ d }: { d: ProjectDetail }) {
   const blocks = d.blocks.filter((b) => b.stages.length > 0);
   if (blocks.length === 0) return null;
   return (
-    <Card>
+    <Card className="lg:col-span-2">
       <CardHeader>
         <CardTitle>Construction stages</CardTitle>
         <CardDescription>
           Work done per stage, with planned dates and, in newer filings, the actual dates the architect certified
         </CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-col gap-5">
+      <CardContent className={cn("grid gap-5", blocks.length > 1 && "lg:grid-cols-2")}>
         {blocks.map((b, i) => (
           <div key={`${b.name}-${i}`} className="flex flex-col gap-3">
             {(blocks.length > 1 || b.progress != null) && (
@@ -1273,11 +1175,11 @@ function Stages({ d }: { d: ProjectDetail }) {
                 )}
               </div>
             )}
-            <ol className="flex flex-col gap-3 border-l pl-4">
+            <ol className={cn("gap-8", blocks.length === 1 && "lg:columns-2")}>
               {b.stages.map((s) => (
-                <li key={s.label} className="relative flex flex-col gap-1">
+                <li key={s.label} className="relative flex break-inside-avoid flex-col gap-1 border-l pb-3 pl-4 last:pb-0">
                   <span
-                    className={`absolute -left-[21px] top-1 flex size-2.5 items-center justify-center rounded-full border bg-background ${s.done >= 100 ? "border-primary bg-primary" : ""}`}
+                    className={`absolute -left-[5px] top-1 flex size-2.5 items-center justify-center rounded-full border bg-background ${s.done >= 100 ? "border-primary bg-primary" : ""}`}
                   />
                   <div className="flex items-center justify-between gap-2 text-sm">
                     {s.label}
@@ -1288,7 +1190,7 @@ function Stages({ d }: { d: ProjectDetail }) {
                       {s.done}%
                     </span>
                   </div>
-                  <Progress value={s.done} />
+                  <MetricBar metric="construction" value={s.done} label={`${b.name} · ${s.label}`} detail={s.end ? `Planned by ${fmtDate(s.end)}` : undefined} />
                   {(s.start || s.end) && (
                     <span className="text-[11px] text-muted-foreground">
                       Planned {fmtDate(s.start)} → {fmtDate(s.end)}
@@ -1313,7 +1215,7 @@ function Stages({ d }: { d: ProjectDetail }) {
 function AmenityProgress({ d }: { d: ProjectDetail }) {
   if (d.amenities.length === 0) return null;
   return (
-    <Card>
+    <Card className="lg:col-span-2">
       <CardHeader>
         <CardTitle>Common amenities progress</CardTitle>
         <CardDescription>
@@ -1322,7 +1224,7 @@ function AmenityProgress({ d }: { d: ProjectDetail }) {
             : "Per amenity"}
         </CardDescription>
       </CardHeader>
-      <CardContent className="grid grid-cols-1 gap-3">
+      <CardContent className="grid grid-cols-1 gap-3 lg:grid-cols-2">
         {d.amenities.map((a) => (
           <div key={a.label} className="flex flex-col gap-1">
             <div className="flex items-center justify-between text-sm">
@@ -1331,7 +1233,7 @@ function AmenityProgress({ d }: { d: ProjectDetail }) {
                 {a.done}%
               </span>
             </div>
-            <Progress value={a.done} />
+            <MetricBar metric="construction" value={a.done} label={a.label} detail={a.end ? `Planned by ${fmtDate(a.end)}` : undefined} />
             {(a.start || a.end) && (
               <span className="text-[11px] text-muted-foreground">
                 Planned {fmtDate(a.start)} → {fmtDate(a.end)}
@@ -1351,9 +1253,7 @@ function Spend({ d }: { d: ProjectDetail }) {
   const f = d.finance;
   const declared = d.cost.total != null || d.cost.land != null;
   if (!f && !declared) return null;
-  const share = f?.estimated
-    ? Math.min(100, (f.incurred / f.estimated) * 100)
-    : 0;
+  const share = f?.estimated ? (f.incurred / f.estimated) * 100 : null;
   return (
     <Card>
       <CardHeader>
@@ -1367,7 +1267,10 @@ function Spend({ d }: { d: ProjectDetail }) {
       <CardContent className="flex flex-col gap-4">
         {f && (
           <>
-            <Progress value={share} />
+            {share != null && (
+              <MetricBar metric="expenditure" value={share} label="Cost incurred"
+                detail={`₹${f.incurred.toLocaleString("en-IN")} of ₹${f.estimated.toLocaleString("en-IN")} estimated`} />
+            )}
             <dl className="grid grid-cols-3 gap-4">
               <Row label="Estimated">{inrCompact(f.estimated)}</Row>
               <Row label="Incurred">{inrCompact(f.incurred)}</Row>
@@ -1613,9 +1516,11 @@ function UnitGrid({ d }: { d: ProjectDetail }) {
 export function ProgressTab({
   d,
   p,
+  sales,
 }: {
   d: ProjectDetail | null | undefined;
   p: Property;
+  sales: React.ReactNode;
 }) {
   if (d === undefined) {
     return (
@@ -1627,15 +1532,17 @@ export function ProgressTab({
       </>
     );
   }
-  if (d === null) return <Unavailable />;
+  if (d === null) return <DetailColumns><Unavailable />{sales}</DetailColumns>;
   const empty =
     !d.scores &&
     d.trend.length === 0 &&
     d.blocks.length === 0 &&
-    d.quarters.length === 0;
+    d.quarters.length === 0 &&
+    d.units.length === 0 &&
+    d.amenities.length === 0;
   if (empty) {
     return (
-      <>
+      <DetailColumns>
         <Card>
           <CardHeader>
             <CardTitle>No progress filings yet</CardTitle>
@@ -1645,18 +1552,28 @@ export function ProgressTab({
           </CardHeader>
         </Card>
         <Spend d={d} />
-      </>
+        {sales}
+      </DetailColumns>
     );
   }
   return (
     <>
-      <ProgressHero d={d} />
-      <Compliance d={d} />
-      <TrendChart points={d.trend} />
-      <Spend d={d} />
+      {(d.scores?.overall ?? d.blocks[0]?.progress) != null && d.trend.length >= 2 ? (
+        <>
+          <ProgressHero d={d} />
+          <TrendChart points={d.trend} />
+        </>
+      ) : null}
+      <DetailColumns>
+        {d.trend.length < 2 && <ProgressHero d={d} />}
+        {(d.scores?.overall ?? d.blocks[0]?.progress) == null && <TrendChart points={d.trend} />}
+        {sales}
+        <Spend d={d} />
+        <Compliance d={d} />
+      </DetailColumns>
+      <UnitGrid d={d} />
       <Stages d={d} />
       <AmenityProgress d={d} />
-      <UnitGrid d={d} />
     </>
   );
 }

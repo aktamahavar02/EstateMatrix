@@ -5,12 +5,12 @@ import { useEffect, useState } from "react";
 
 const VIEW_KEY = "niveshghar:results-view";
 
-export function useResultsView() {
+export function useResultsView({ mapToolbar = false } = {}) {
   // List or picture grid, remembered in this browser.
-  const [view, setView] = useState<"list" | "grid">("list");
+  const [view, setView] = useState<"list" | "grid">("grid");
   useEffect(() => {
     try {
-      if (localStorage.getItem(VIEW_KEY) === "grid") setView("grid");
+      if (localStorage.getItem(VIEW_KEY) === "list") setView("list");
     } catch {
       // Storage is optional.
     }
@@ -24,13 +24,13 @@ export function useResultsView() {
     }
   };
   const toggle = (
-    <div className="flex border" role="group" aria-label="Show results as">
+    <div className="flex shrink-0 border" role="group" aria-label="Show results as">
       {(["list", "grid"] as const).map((v) => (
         <Button
           key={v}
           variant={view === v ? "secondary" : "ghost"}
           size="icon"
-          className="size-9 rounded-none"
+          className={mapToolbar ? "h-[30px] w-8 rounded-none max-md:size-10" : "size-9 rounded-none"}
           aria-label={v === "list" ? "List" : "Grid with pictures"}
           title={v === "list" ? "List" : "Grid with pictures"}
           aria-pressed={view === v}

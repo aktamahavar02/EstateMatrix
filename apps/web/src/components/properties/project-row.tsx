@@ -28,6 +28,7 @@ function costLabel(p: Property): string {
 }
 
 type ProjectProps = {
+  footer?: React.ReactNode;
   p: Property;
   inventory: Inventory | undefined;
   current?: boolean;
@@ -38,6 +39,7 @@ type ProjectProps = {
 export default function ProjectRow({
   p,
   inventory,
+  footer,
   current = false,
   onSelect,
 }: ProjectProps) {
@@ -48,17 +50,19 @@ export default function ProjectRow({
     <li className="relative [content-visibility:auto] [contain-intrinsic-size:auto_96px]">
       <CompareButton compact projectId={p.id} className="absolute top-11 right-1.5 z-10 size-8 aria-pressed:bg-primary aria-pressed:text-primary-foreground max-md:top-12 max-md:size-10" />
       <SaveButton projectId={p.id} className="absolute top-1.5 right-1.5 z-10 max-md:size-10" />
-      <Link
-        href={`/projects/${p.id}`}
-        aria-current={current ? "true" : undefined}
-        // With `onSelect` it opens the preview. A link still, so a new tab goes straight to the full page.
-        onClick={(e) => {
-          if (!onSelect || e.metaKey || e.ctrlKey || e.shiftKey) return;
-          e.preventDefault();
-          onSelect(p);
-        }}
-        className="flex min-h-24 w-full flex-col gap-1 border-b py-2.5 pr-10 pl-3 max-md:pr-12 text-left hover:bg-muted focus-visible:bg-muted focus-visible:outline-none aria-[current]:bg-muted"
-      >
+      <div className="relative flex min-h-24 w-full flex-col gap-1 border-b py-2.5 pr-10 pl-3 max-md:pr-12 text-left hover:bg-muted has-[a:focus-visible]:bg-muted has-[a[aria-current]]:bg-muted">
+        <Link
+          href={`/projects/${p.id}`}
+          aria-current={current ? "true" : undefined}
+          // With `onSelect` it opens the preview. A link still, so a new tab goes straight to the full page.
+          onClick={(e) => {
+            if (!onSelect || e.metaKey || e.ctrlKey || e.shiftKey) return;
+            e.preventDefault();
+            onSelect(p);
+          }}
+          aria-label={p.name}
+          className="absolute inset-0 focus-visible:outline-none"
+        />
         <span className="flex items-center gap-2">
           <TypeDot color={colorFor(p.projectType)} />
           <span className="truncate text-sm font-medium">{p.name}</span>
@@ -91,13 +95,14 @@ export default function ProjectRow({
           )}
           <span className="truncate text-xs text-muted-foreground max-md:basis-full">{p.promoter ?? "—"}</span>
         </span>
-      </Link>
+      </div>
+      {footer}
     </li>
   );
 }
 
 /** One project in a grid, led by its picture. A click opens the project's page. */
-export function ProjectCard({ p, inventory, current, onSelect }: ProjectProps) {
+export function ProjectCard({ p, inventory, current, onSelect, footer }: ProjectProps) {
   const unit = useAreaUnit();
   const [broken, setBroken] = useState(false);
   const sold = soldPercent(inventory);
@@ -106,18 +111,20 @@ export function ProjectCard({ p, inventory, current, onSelect }: ProjectProps) {
     <li className="relative flex flex-col border [content-visibility:auto] [contain-intrinsic-size:auto_300px]">
       <CompareButton compact projectId={p.id} className="absolute top-1.5 left-1.5 z-10 size-8 bg-background/90 aria-pressed:bg-primary aria-pressed:text-primary-foreground max-md:size-10" />
       <SaveButton projectId={p.id} className="absolute top-1.5 right-1.5 z-10 bg-background/80 max-md:size-10" />
-      <Link
-        href={`/projects/${p.id}`}
-        aria-current={current ? "true" : undefined}
-        // With `onSelect` it opens the preview. A link still, so a new tab goes straight to the full page.
-        onClick={(e) => {
-          if (!onSelect || e.metaKey || e.ctrlKey || e.shiftKey) return;
-          e.preventDefault();
-          onSelect(p);
-        }}
-        className="flex h-full flex-col aria-[current]:bg-muted hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
-      >
-        <div className="relative aspect-video w-full overflow-hidden bg-muted">
+      <div className="relative flex flex-1 flex-col has-[a[aria-current]]:bg-muted hover:bg-muted has-[a:focus-visible]:bg-muted">
+        <Link
+          href={`/projects/${p.id}`}
+          aria-current={current ? "true" : undefined}
+          // With `onSelect` it opens the preview. A link still, so a new tab goes straight to the full page.
+          onClick={(e) => {
+            if (!onSelect || e.metaKey || e.ctrlKey || e.shiftKey) return;
+            e.preventDefault();
+            onSelect(p);
+          }}
+          aria-label={p.name}
+          className="absolute inset-0 focus-visible:outline-none"
+        />
+        <div className="pointer-events-none relative aspect-video w-full overflow-hidden bg-muted">
           {p.cover && !broken ? (
             <Photo
               src={p.cover}
@@ -155,7 +162,8 @@ export function ProjectCard({ p, inventory, current, onSelect }: ProjectProps) {
           </span>
           <span className="truncate text-xs text-muted-foreground">{p.promoter ?? "—"}</span>
         </span>
-      </Link>
+      </div>
+      {footer}
     </li>
   );
 }

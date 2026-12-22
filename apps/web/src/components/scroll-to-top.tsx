@@ -22,7 +22,7 @@ function scrollParent(el: HTMLElement | null): HTMLElement | null {
  *
  * `className` positions the button, e.g. `bottom-20` to sit above a sticky bar at the bottom.
  */
-export function ScrollToTop({ className }: { className?: string }) {
+export function ScrollToTop({ className, inline = false }: { className?: string; inline?: boolean }) {
   const anchor = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLElement | null>(null);
   const [shown, setShown] = useState(false);
@@ -31,20 +31,21 @@ export function ScrollToTop({ className }: { className?: string }) {
     const el = scrollParent(anchor.current);
     box.current = el;
     if (!el) return;
+    if (inline) return;
     const update = () => setShown(el.scrollTop > el.clientHeight * SHOW_AFTER_SCREENS);
     update();
     el.addEventListener("scroll", update, { passive: true });
     return () => el.removeEventListener("scroll", update);
-  }, []);
+  }, [inline]);
 
   return (
-    <div ref={anchor} className="pointer-events-none sticky bottom-0 z-30 h-0">
-      {shown && (
+    <div ref={anchor} className={inline ? "flex justify-end" : "pointer-events-none sticky bottom-0 z-30 h-0"}>
+      {(inline || shown) && (
         <Button
           variant="secondary"
-          size="icon"
+          size={inline ? "sm" : "icon"}
           aria-label="Scroll to top"
-          className={cn("pointer-events-auto absolute right-4 bottom-4 rounded-full shadow-md max-md:size-11", className)}
+          className={cn(inline ? "max-md:h-11" : "pointer-events-auto absolute right-4 bottom-4 rounded-full shadow-md max-md:size-11", className)}
           onClick={() => {
             const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
             const el = box.current;
@@ -56,6 +57,7 @@ export function ScrollToTop({ className }: { className?: string }) {
           }}
         >
           <ArrowUpIcon />
+          {inline && "Scroll to top"}
         </Button>
       )}
     </div>

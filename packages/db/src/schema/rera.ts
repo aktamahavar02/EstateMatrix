@@ -579,6 +579,8 @@ export const projectImage = pgTable(
 export const userProjects = pgTable(
   "user_projects",
   {
+    note: text("note"),
+    visitStatus: varchar("visit_status"),
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),

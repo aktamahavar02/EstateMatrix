@@ -191,6 +191,16 @@ export default function CompareProjects({ ids }: { ids: number[] }) {
   };
 
   const rates = projects.map((b) => (b ? pricePerArea(b.project, unit) : null));
+  const best = (values: (number | null)[], i: number, text: string) => {
+    const v = values[i];
+    return v != null && -v === lowestOf(values.map((x) => x == null ? null : -x))
+      ? <Badge variant="success">{text}</Badge> : null;
+  };
+  const nextDeadline = (b?: ProjectBasic) => {
+    const date = b?.possession && Date.parse(b.possession.date);
+    return date && date >= Date.now() ? date : null;
+  };
+  const earliest = lowestOf(projects.map(nextDeadline));
   const lowestRate = lowestOf(rates);
   const lowestCost = lowestOf(projects.map((b) => b?.project.costRange[0] ?? null));
 
@@ -284,7 +294,7 @@ export default function CompareProjects({ ids }: { ids: number[] }) {
                   return (
                     <span className="flex flex-wrap items-center gap-1.5">
                       {low === high ? inrCompact(low) : `${inrCompact(low)} – ${inrCompact(high)}`}
-                      {low != null && low === lowestCost && <Badge variant="secondary">Lowest</Badge>}
+                      {low != null && low === lowestCost && <Badge variant="success">Lowest</Badge>}
                     </span>
                   );
                 })}
@@ -294,32 +304,37 @@ export default function CompareProjects({ ids }: { ids: number[] }) {
                   ) : (
                     <span className="flex flex-wrap items-center gap-1.5">
                       ≈ ₹{rates[i].toLocaleString("en-IN")}
-                      {rates[i] === lowestRate && <Badge variant="secondary">Lowest</Badge>}
+                      {rates[i] === lowestRate && <Badge variant="success">Lowest</Badge>}
                     </span>
                   ),
                 )}
-                {row("Unit size", (b) => {
+                {row("Unit size", (b, i) => {
                   const [low, high] = b.project.areaRange;
                   if (low == null && high == null) return NOT_AVAILABLE;
-                  return low === high ? formatArea(low, unit) : `${formatArea(low, unit, false)} – ${formatArea(high, unit)}`;
+                  return <span className="flex flex-wrap items-center gap-1.5">
+                    {low === high || low == null || high == null ? formatArea(low ?? high, unit) : `${formatArea(low, unit, false)} – ${formatArea(high, unit)}`}
+                    {best(projects.map((p) => p?.project.areaRange[1] ?? null), i, "Largest maximum")}
+                  </span>;
                 })}
                 {row("Possession (RERA deadline)", (b) =>
                   b.possession ? (
                     <span className="flex flex-wrap items-center gap-1.5">
                       {fmtDate(b.possession.date)}
+                      {earliest != null && nextDeadline(b) === earliest && <Badge variant="success">Earliest upcoming</Badge>}
                       {b.possession.extended && <Badge variant="destructive">Extended</Badge>}
                     </span>
                   ) : (
                     NOT_AVAILABLE
                   ),
                 )}
-                {row("Construction", (b) => {
+                {row("Construction", (b, i) => {
                   const built = b.progress?.overall ?? null;
                   const elapsed = b.progress?.timeElapsed ?? null;
                   if (built == null) return <span className="text-muted-foreground">Not available yet</span>;
                   return (
                     <span className="flex flex-wrap items-center gap-1.5">
                       {Math.round(built * 10) / 10}%
+                      {best(projects.map((p) => p?.progress?.overall ?? null), i, "Most complete")}
                       {elapsed != null && (
                         <Badge variant={built >= elapsed ? "secondary" : "destructive"}>
                           {built >= elapsed ? "On schedule" : "Behind schedule"}
@@ -328,17 +343,29 @@ export default function CompareProjects({ ids }: { ids: number[] }) {
                     </span>
                   );
                 })}
-                {row("Booked", (b) => {
+                {row("Remaining inventory", (b, i) => b.inventory ? (
+                  <span className="flex flex-wrap items-center gap-1.5">
+                    {b.inventory.unbooked.toLocaleString("en-IN")} of {b.inventory.total.toLocaleString("en-IN")} available
+                    {best(projects.map((p) => p?.inventory?.unbooked ?? null), i, "Most available")}
+                  </span>
+                ) : NOT_AVAILABLE)}
+                {row("Booked", (b, i) => {
                   const inv = b.inventory ?? undefined;
                   const sold = soldPercent(inv);
-                  return inv && sold != null ? `${sold}% (${inv.booked} of ${inv.total} units)` : NOT_AVAILABLE;
+                  return inv && sold != null ? (
+                    <span className="flex flex-wrap items-center gap-1.5">
+                      {sold}% ({inv.booked} of {inv.total} units)
+                      {best(projects.map((p) => soldPercent(p?.inventory ?? undefined)), i, "Highest booked share")}
+                    </span>
+                  ) : NOT_AVAILABLE;
                 })}
-                {row("RERA update", (b) => {
+                {row("RERA update", (b, i) => {
                   const asOf = b.inventory?.asOf;
                   if (!asOf) return NOT_AVAILABLE;
                   return (
                     <span className="flex flex-wrap items-center gap-1.5">
                       {formatAsOf(asOf)}
+                      {best(projects.map((p) => p?.inventory?.asOf ? Date.parse(p.inventory.asOf) : null), i, "Latest")}
                       {monthsSince(asOf) >= OVERDUE_AFTER_MONTHS && <Badge variant="destructive">Over 2 years old</Badge>}
                     </span>
                   );

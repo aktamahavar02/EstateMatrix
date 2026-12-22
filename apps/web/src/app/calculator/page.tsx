@@ -73,7 +73,7 @@ function LoanLimits() {
   );
 }
 
-/** The cost calculator on its own, for a quote from any builder. Starts at ₹1 crore with 30% asked in cash. */
+/** The cost calculator on its own, for a quote from any builder. Starts at ₹1 crore. */
 export default function CalculatorPage() {
   return (
     <div className="flex w-full flex-col gap-4 p-4">
@@ -83,7 +83,7 @@ export default function CalculatorPage() {
           The real cost of a home in Gujarat: the amount quoted, government charges and your home loan.
         </p>
       </header>
-      <CostCard start={{ price: 1e7, cashPct: 30 }} />
+      <CostCard start={{ price: 1e7, cashPct: 0 }} />
       <LoanLimits />
     </div>
   );

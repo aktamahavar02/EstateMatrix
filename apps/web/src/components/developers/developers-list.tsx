@@ -1,4 +1,5 @@
 "use client";
+import { MetricBar } from "@/components/metric-bar";
 import type { DeveloperSort, DeveloperSummary } from "@niveshghar/api/developer/types";
 import { Badge } from "@niveshghar/ui/components/badge";
 import { Button } from "@niveshghar/ui/components/button";
@@ -108,9 +109,8 @@ function Row({
         <Stat value={d.units > 0 ? d.units.toLocaleString("en-IN") : "—"} label="units" />
         <Stat value={booked != null ? `${booked}%` : "—"} label="booked">
           {booked != null && (
-            <span aria-hidden className="h-1 w-full bg-muted md:w-16">
-              <span className="block h-full bg-primary" style={{ width: `${booked}%` }} />
-            </span>
+            <MetricBar metric="bookings" className="md:w-16" label="Booked" value={booked}
+              detail={`${d.booked.toLocaleString("en-IN")} of ${d.units.toLocaleString("en-IN")} units · ${(d.units - d.booked).toLocaleString("en-IN")} available`} />
           )}
         </Stat>
       </dl>

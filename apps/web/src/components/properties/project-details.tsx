@@ -1,4 +1,5 @@
 "use client";
+import { Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious, type CarouselApi } from "@niveshghar/ui/components/carousel";
 import { PropertyTypeBadges } from "./property-type-badges";
 import { Badge } from "@niveshghar/ui/components/badge";
 import { Button } from "@niveshghar/ui/components/button";
@@ -24,11 +25,7 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from "@niveshghar/ui/components/empty";
-import {
-  Progress,
-  ProgressLabel,
-  ProgressValue,
-} from "@niveshghar/ui/components/progress";
+import { MetricBar } from "@/components/metric-bar";
 import { Separator } from "@niveshghar/ui/components/separator";
 import { Skeleton } from "@niveshghar/ui/components/skeleton";
 import {
@@ -41,8 +38,6 @@ import { cn } from "@niveshghar/ui/lib/utils";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowLeftIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
   CopyIcon,
   ExpandIcon,
   MapPinIcon,
@@ -97,7 +92,9 @@ import CostCard, { CostPreview } from "./cost-card";
 import HealthCard from "./health-card";
 import SaveButton from "./save-button";
 import TypeDot from "./type-dot";
-import type { AreaUnit } from "@niveshghar/api/preferences";
+import { DetailColumns } from "./detail-columns";
+import { SalesVelocity } from "./sales-velocity";
+import { rememberProject } from "./recent";
 import { useAreaUnit } from "./use-area-unit";
 import type { Inventory, ProjectBasic, Property } from "./types";
 
@@ -170,12 +167,9 @@ function UnitsCard({ inv }: { inv: Inventory | undefined }) {
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        <Progress value={sold}>
-          <ProgressLabel>{sold}% booked</ProgressLabel>
-          <ProgressValue>
-            {() => `${inv.booked} of ${inv.total} units`}
-          </ProgressValue>
-        </Progress>
+        <MetricBar metric="bookings" label="Booked" value={sold}
+          caption={`${sold}% · ${inv.booked.toLocaleString("en-IN")} of ${inv.total.toLocaleString("en-IN")} units`}
+          detail={`${inv.booked.toLocaleString("en-IN")} booked · ${inv.unbooked.toLocaleString("en-IN")} available`} />
         <dl className="grid grid-cols-3 gap-4">
           <Row label="Total">{inv.total}</Row>
           <Row label="Booked">{inv.booked}</Row>
@@ -238,14 +232,20 @@ function Gallery({
   const [active, setActive] = useState<string | null>(null);
   const main = active && uids.includes(active) ? active : uids[0]!;
   const index = uids.indexOf(main);
-  const step = (by: number) => setActive(uids[(index + by + uids.length) % uids.length]!);
-  // Swipe on phones: a mostly sideways drag of 40px or more turns the page.
-  const swipeFrom = useRef<{ x: number; y: number } | null>(null);
+  const [api, setApi] = useState<CarouselApi>();
+  const [startIndex, setStartIndex] = useState(0);
+  useEffect(() => {
+    if (!api) return;
+    const sync = () => setActive(uids[api.selectedScrollSnap()] ?? null);
+    api.on("select", sync).on("reInit", sync);
+    return () => { api.off("select", sync).off("reInit", sync); };
+  }, [api, uids]);
   return (
     <div className="flex min-w-0 flex-col gap-2 lg:col-span-3">
       <Dialog>
         {/* Not a link: GujRERA serves photos as downloads, so clicking would save a file. */}
         <DialogTrigger
+          onClick={() => setStartIndex(index)}
           aria-label={`View photo ${index + 1} of ${uids.length} full screen`}
           className={cn(
             "group relative block w-full cursor-zoom-in overflow-hidden border bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring",
@@ -267,9 +267,9 @@ function Gallery({
         <DialogContent
           className="max-w-[calc(100%-1rem)] gap-2 p-2 sm:max-w-5xl"
           onKeyDown={(e) => {
-            if (uids.length < 2) return;
-            if (e.key === "ArrowRight") step(1);
-            if (e.key === "ArrowLeft") step(-1);
+            if (e.defaultPrevented) return;
+            if (e.key === "ArrowRight") api?.scrollNext();
+            if (e.key === "ArrowLeft") api?.scrollPrev();
           }}
         >
           <DialogHeader className="px-2 pt-1">
@@ -278,48 +278,21 @@ function Gallery({
               Photo {index + 1} of {uids.length} · {brochureSrc.has(main) ? "from the brochure" : "from GujRERA"}
             </DialogDescription>
           </DialogHeader>
-          <div
-            className="relative flex h-[70svh] items-center justify-center bg-muted"
-            onPointerDown={(e) => (swipeFrom.current = { x: e.clientX, y: e.clientY })}
-            onPointerUp={(e) => {
-              const from = swipeFrom.current;
-              swipeFrom.current = null;
-              if (!from || uids.length < 2) return;
-              const dx = e.clientX - from.x;
-              if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(e.clientY - from.y)) step(dx < 0 ? 1 : -1);
-            }}
-          >
-            <Photo
-              key={main}
-              src={main}
-              alt={`${name}, photo ${index + 1}`}
-              className="size-full object-contain select-none"
-              draggable={false}
-              onError={() => onBroken(main)}
-            />
-            {uids.length > 1 && (
-              <>
-                <Button
-                  variant="secondary"
-                  size="icon"
-                  className="absolute top-1/2 left-2 -translate-y-1/2 max-md:size-10"
-                  aria-label="Previous photo"
-                  onClick={() => step(-1)}
-                >
-                  <ChevronLeftIcon />
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="icon"
-                  className="absolute top-1/2 right-2 -translate-y-1/2 max-md:size-10"
-                  aria-label="Next photo"
-                  onClick={() => step(1)}
-                >
-                  <ChevronRightIcon />
-                </Button>
-              </>
-            )}
-          </div>
+          <Carousel aria-label="Project photos" opts={{ loop: true, startIndex }} setApi={setApi}
+            className="min-w-0 bg-muted">
+            <CarouselContent className="ml-0">
+              {uids.map((src, i) => (
+                <CarouselItem key={src} className="h-[70svh] pl-0" aria-label={`${i + 1} of ${uids.length}`}>
+                  <Photo src={src} alt={`${name}, photo ${i + 1}`} loading="lazy"
+                    className="size-full object-contain select-none" draggable={false} onError={() => onBroken(src)} />
+                </CarouselItem>
+              ))}
+            </CarouselContent>
+            {uids.length > 1 && <>
+              <CarouselPrevious aria-label="Previous photo" className="left-2 max-md:size-10" />
+              <CarouselNext aria-label="Next photo" className="right-2 max-md:size-10" />
+            </>}
+          </Carousel>
         </DialogContent>
       </Dialog>
       {uids.length > 1 && (
@@ -474,36 +447,6 @@ function Fact({
   );
 }
 
-/** Within this share of the median, a price reads as "about the same" rather than cheaper or dearer. */
-const AREA_PRICE_SAME = 0.05;
-
-/**
- * The project's ₹ per area against the median of projects of the same type around it: green when cheaper, red
- * when dearer, as on the map's price layer. Both sides are estimates from filed ranges.
- */
-function AreaPriceBadge({ id, perSqm, unit }: { id: number; perSqm: number; unit: AreaUnit }) {
-  const q = useQuery({ ...trpc.rera.areaPrice.queryOptions({ id }), staleTime: 30 * 60_000 });
-  const area = q.data;
-  if (!area) return null;
-  const diff = (perSqm - area.medianPerSqm) / area.medianPerSqm;
-  const pct = Math.round(Math.abs(diff) * 100);
-  const { perSqm: factor, short } = AREA_UNIT_INFO[unit];
-  return (
-    <span className="flex flex-col items-start gap-1">
-      {Math.abs(diff) < AREA_PRICE_SAME ? (
-        <Badge variant="outline">About the area median</Badge>
-      ) : diff < 0 ? (
-        <Badge variant="success">{`${pct}% below area median`}</Badge>
-      ) : (
-        <Badge variant="destructive">{`${pct}% above area median`}</Badge>
-      )}
-      <span className="text-xs text-muted-foreground">
-        {`Median ₹${Math.round(area.medianPerSqm / factor).toLocaleString("en-IN")}/${short} of ${area.count} similar projects within ${area.radiusKm} km`}
-      </span>
-    </span>
-  );
-}
-
 /** The six numbers a buyer checks first. */
 function KeyFacts({ basic }: { basic: ProjectBasic }) {
   const unit = useAreaUnit();
@@ -536,11 +479,6 @@ function KeyFacts({ basic }: { basic: ProjectBasic }) {
               perArea != null
                 ? `≈ ₹${perArea.toLocaleString("en-IN")}/${short} (estimate)`
                 : undefined
-            }
-            badge={
-              perArea != null ? (
-                <AreaPriceBadge id={p.id} perSqm={pricePerArea(p, "sqm")!} unit={unit} />
-              ) : undefined
             }
           />
           <Fact label="Unit size" value={size} />
@@ -639,6 +577,7 @@ const TABS = ["summary", "brochure", "progress", "cost", "promoters", "track", "
 function Loaded({ basic, initialTab }: { basic: ProjectBasic; initialTab: string | null }) {
   const back = useBack("/search");
   const p = basic.project;
+  useEffect(() => rememberProject(p.id), [p.id]);
   const color = colorFor(p.projectType);
   const { auth, detail, refreshing, refreshFailed, retry } = useDetail(p);
   // Big projects mean hundreds of GujRERA requests, so say why it is taking a while.
@@ -648,6 +587,7 @@ function Loaded({ basic, initialTab }: { basic: ProjectBasic; initialTab: string
     const timer = setTimeout(() => setSlow(true), 10_000);
     return () => clearTimeout(timer);
   }, [refreshing]);
+  const preferredUnit = useAreaUnit();
   const locked = auth === "signed-out";
   const [tab, setTabState] = useState(initialTab && TABS.includes(initialTab) ? initialTab : "summary");
   // In the URL, so a refresh or a shared link opens the same tab.
@@ -762,7 +702,7 @@ function Loaded({ basic, initialTab }: { basic: ProjectBasic; initialTab: string
           ref={tabList}
           onScroll={measureTabs}
           style={{ maskImage: tabFade }}
-          className="w-full justify-start overflow-x-auto [scrollbar-width:none] sm:w-fit max-md:group-data-horizontal/tabs:h-12"
+          className="w-full justify-start overflow-x-auto [scrollbar-width:none] sm:w-fit sm:max-w-full max-md:group-data-horizontal/tabs:h-12"
         >
           <TabsTrigger value="summary">Summary</TabsTrigger>
           <TabsTrigger value="brochure">Brochure</TabsTrigger>
@@ -797,13 +737,15 @@ function Loaded({ basic, initialTab }: { basic: ProjectBasic; initialTab: string
             locked={locked}
             onOpenTab={setTab}
           />
-          <CostPreview className="lg:col-span-2" basic={basic} onOpen={() => setTab("cost")} />
-          <UnitsCard inv={basic.inventory ?? undefined} />
-          {basic.promoterId && (
-            <TrackRecordCard promoterId={basic.promoterId} onOpenTab={() => setTab("track")} />
-          )}
-          {locked ? <LoginPrompt /> : <SummaryExtras d={detail} />}
-          {!locked && <ContactCard d={detail} />}
+          <DetailColumns>
+            <CostPreview basic={basic} onOpen={() => setTab("cost")} />
+            <UnitsCard inv={basic.inventory ?? undefined} />
+            {locked ? <LoginPrompt /> : <SummaryExtras d={detail} />}
+            {basic.promoterId && (
+              <TrackRecordCard promoterId={basic.promoterId} onOpenTab={() => setTab("track")} />
+            )}
+            {!locked && <ContactCard d={detail} />}
+          </DetailColumns>
 
           {loc && <NearbyCard id={p.id} point={loc} />}
 
@@ -815,10 +757,17 @@ function Loaded({ basic, initialTab }: { basic: ProjectBasic; initialTab: string
           <BrochureCard d={detail} locked={locked} />
         </TabsContent>
         <TabsContent value="progress" className={PANEL}>
-          {locked ? <LoginPrompt className="lg:col-span-2" /> : <ProgressTab d={detail} p={p} />}
+          {locked ? (
+            <>
+              <LoginPrompt className="lg:col-span-2" />
+              <SalesVelocity basic={basic} />
+            </>
+          ) : (
+            <ProgressTab d={detail} p={p} sales={<SalesVelocity basic={basic} />} />
+          )}
         </TabsContent>
         <TabsContent value="cost" className={PANEL}>
-          <CostCard className="lg:col-span-2" basic={basic} />
+          <CostCard className="lg:col-span-2" basic={basic} defaultUnit={preferredUnit} />
         </TabsContent>
         <TabsContent value="promoters" className={PANEL}>
           {locked ? <LoginPrompt className="lg:col-span-2" /> : <PromotersTab d={detail} />}
@@ -849,8 +798,8 @@ function Loaded({ basic, initialTab }: { basic: ProjectBasic; initialTab: string
           {!locked && detail && <BankCard d={detail} />}
         </TabsContent>
       </Tabs>
-      {/* The page scrolls in <main>; this pins to its bottom while in view. */}
-      <ScrollToTop />
+      {/* Keep the calculator’s right-aligned amounts clear of floating controls. */}
+      <ScrollToTop inline={tab === "cost"} />
     </div>
   );
 }

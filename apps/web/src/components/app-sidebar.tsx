@@ -7,13 +7,14 @@ import {
   BookmarkSimpleIcon,
   BuildingsIcon,
   CalculatorIcon,
+  ClockCounterClockwiseIcon,
   GitDiffIcon,
   type Icon,
   MagnifyingGlassIcon,
   MapTrifoldIcon,
   ScalesIcon,
 } from "@phosphor-icons/react";
-import { ChevronsLeftIcon, ChevronsRightIcon } from "lucide-react";
+import { PanelLeftCloseIcon, PanelLeftOpenIcon } from "lucide-react";
 import type { Route } from "next";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -39,6 +40,7 @@ export const NAV: readonly { href: Route; label: string; icon: Icon }[] = [
 
 /** Sidebar only: the phone's tab bar has room for five, so these sit in its Account menu instead. */
 export const MORE_NAV: readonly { href: Route; label: string; icon: Icon }[] = [
+  { href: "/shortlist", label: "Recently viewed", icon: ClockCounterClockwiseIcon },
   { href: "/developers", label: "Developers", icon: BuildingsIcon },
   { href: "/calculator", label: "Cost calculator", icon: CalculatorIcon },
 ];
@@ -87,29 +89,31 @@ export default function AppSidebar() {
         "hidden h-full shrink-0 flex-col gap-2 border-r bg-background p-2 md:flex",
         stored === null
           ? "w-48 overflow-hidden in-data-[sidebar=collapsed]:w-14"
-          : cn("transition-[width] duration-150", collapsed ? "w-14" : "w-48"),
+          : cn("motion-safe:transition-[width] duration-150 ease-out", collapsed ? "w-14" : "w-48"),
       )}
     >
       {/* 4px down and 32px tall, so it lines up with the 32px search box beside it, 12px from the top (property-sidebar.tsx). */}
-      <div className={cn("mt-1 flex items-center", collapsed ? "justify-center" : "justify-between pl-2")}>
+      <div className="relative mt-1 flex h-8 min-w-0 shrink-0 items-center">
         {!collapsed && (
-          <Link href="/" className="truncate text-sm" aria-label="NiveshGhar home">
+          <Link href="/" className="ml-2 mr-10 truncate text-sm" aria-label="NiveshGhar home">
             <Logo className="[&_svg]:size-5" />
           </Link>
         )}
         <Button
           variant="ghost"
           size="icon"
+          className="absolute right-0.5 top-0 text-muted-foreground hover:text-foreground active:not-aria-[haspopup]:translate-y-0"
+          aria-controls="app-navigation"
           aria-label={toggleLabel}
           aria-expanded={!collapsed}
           title={toggleLabel}
           onClick={toggle}
         >
-          {collapsed ? <ChevronsRightIcon /> : <ChevronsLeftIcon />}
+          {collapsed ? <PanelLeftOpenIcon className="size-5" /> : <PanelLeftCloseIcon className="size-5" />}
         </Button>
       </div>
 
-      <nav aria-label="App" className="flex min-h-0 flex-1 flex-col gap-1">
+      <nav id="app-navigation" aria-label="App" className="flex min-h-0 flex-1 flex-col gap-1">
         {[...NAV, ...MORE_NAV].map(({ href, label, icon: Icon }) => {
           const active = isNavActive(href, pathname);
           return (

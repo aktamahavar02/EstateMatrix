@@ -12,8 +12,7 @@ import { ScrollArea } from "@niveshghar/ui/components/scroll-area";
 import { Separator } from "@niveshghar/ui/components/separator";
 import { Skeleton } from "@niveshghar/ui/components/skeleton";
 import { cn } from "@niveshghar/ui/lib/utils";
-import { useState } from "react";
-import { ChevronsDownIcon, ChevronsUpIcon, GitCompareIcon, SearchIcon, SlidersHorizontalIcon, XIcon } from "lucide-react";
+import { ChevronDownIcon, GitCompareIcon, SearchIcon, SlidersHorizontalIcon, XIcon } from "lucide-react";
 
 import { ScrollToTop } from "@/components/scroll-to-top";
 import Link from "next/link";
@@ -23,6 +22,9 @@ import { LoadError } from "@/components/load-error";
 import { type InventoryMap, MAX_COMPARED, PAGE_SIZE, type SortKey } from "./constants";
 import { LoginPrompt } from "./detail-tabs";
 import type { FilterState } from "./filters";
+import { ActiveFilters } from "./active-filters";
+import { ResultNavigation } from "./result-navigation";
+import { ShareShortlist, ShortlistEditor, VisitSelect } from "./shortlist";
 import { useCompareList } from "./compare-list";
 import { useResultsView } from "./use-results-view";
 import ProjectRow, { ProjectCard } from "./project-row";
@@ -33,7 +35,13 @@ import type { Property } from "./types";
 
 
 type Props = {
-  /** `saved` shows only the user's saved projects, so the map-view filters do not apply. */
+  notes: Map<number, { note: string | null; status: string | null }>;
+  notesError: boolean;
+  visit: string;
+  onVisit: (value: string) => void;
+  shareIds: number[];
+  exclusions?: string[];
+  propertyCounts?: Record<string, number>;
   mode: "map" | "saved";
   /** The whole map with no search, so results are whatever is in view. */
   browsing: boolean;
@@ -91,12 +99,26 @@ export default function PropertySidebar(props: Props) {
   const { loading, error, query, results, matching, total, flaggedCount } = props;
   const left = Math.max(0, matching - results.length);
   const savedMode = props.mode === "saved";
-  const [resultsOnly, setResultsOnly] = useState(false);
-  const compact = !savedMode && resultsOnly;
-  const { view, toggle } = useResultsView();
+  const { view, toggle } = useResultsView({ mapToolbar: !savedMode });
   const compared = useCompareList();
   const grid = view === "grid";
   const Project = grid ? ProjectCard : ProjectRow;
+  const filterButton = (
+    <Button
+      variant={props.activeFilters ? "secondary" : "outline"}
+      className={cn("h-8 shrink-0 gap-1.5 px-2 max-md:hidden", props.activeFilters > 0 && "border border-primary/25")}
+      aria-controls="map-filter-panel"
+      aria-expanded={props.panelOpen}
+      onClick={() => props.onPanelOpenChange(!props.panelOpen)}
+    >
+      <SlidersHorizontalIcon />
+      Filters
+      {props.activeFilters > 0 && (
+        <span className="min-w-4 rounded-full bg-primary px-1 text-[10px] leading-4 text-primary-foreground tabular-nums">{props.activeFilters}</span>
+      )}
+      <ChevronDownIcon className={cn("size-3.5 motion-safe:transition-transform", props.panelOpen && "rotate-180")} />
+    </Button>
+  );
   const unit = useAreaUnit();
   const searching = props.searchTerm.length > 0;
   const status =
@@ -114,21 +136,21 @@ export default function PropertySidebar(props: Props) {
     (flaggedCount > 0 ? ` · ${flaggedCount.toLocaleString("en-IN")} without map location` : "");
 
   return (
-    <aside
+    <aside id="project-sidebar"
       className={cn(
         "h-full shrink-0 flex-col bg-background max-md:absolute max-md:inset-x-0 max-md:top-0 max-md:z-10 max-md:h-auto max-md:w-full max-md:max-w-none",
         savedMode ? "max-md:bottom-0" : "max-md:bottom-14",
         props.wide
           ? "flex w-full"
           : cn(
-              "w-[38rem] max-w-[45%] border-r max-md:border-r-0",
-              props.collapsed ? "md:hidden" : "md:flex",
+              "md:flex md:w-full border-r max-md:border-r-0",
+              props.collapsed && "md:invisible",
               props.mobileList ? "max-md:flex" : "max-md:hidden",
             ),
       )}
     >
         <>
-          <div className={cn("flex flex-col gap-3 p-3", props.wide && "gap-4 p-4", compact && "py-1.5")}>
+          <div className={cn("flex max-h-[62%] shrink-0 flex-col p-3", savedMode && "gap-3 overflow-y-auto", props.wide && "gap-4 p-4")}>
             {/* Shaped like the search page: title, then search and map, then count, compare and sort. Beside the map
                 the column is narrow, so the title is kept for screen readers only. */}
             {savedMode && (
@@ -140,65 +162,56 @@ export default function PropertySidebar(props: Props) {
               </div>
             )}
             {/* On phones the map has its own search bar below it. Saved projects filter here, as you type. */}
-            <div className={cn("flex gap-2", !savedMode && "max-md:hidden", compact && "hidden")}>
-            <form
-              className="min-w-0 flex-1"
-              onSubmit={(e) => {
-                e.preventDefault();
-                props.onQuerySubmit();
-              }}
-            >
-              <InputGroup className={cn(savedMode && "h-10")}>
-                <InputGroupAddon>
-                  <SearchIcon />
-                </InputGroupAddon>
-                <InputGroupInput
-                  value={query}
-                  onChange={(e) => props.onQueryChange(e.target.value)}
-                  placeholder={savedMode ? "Search saved projects, RERA no.…" : "Search project, promoter, address, RERA no.…"}
-                  autoComplete="off"
-                  spellCheck={false}
-                  aria-label="Search projects"
-                  maxLength={100}
-                />
-                {query && (
-                  <InputGroupAddon align="inline-end">
-                    <InputGroupButton size="icon-xs" className="max-md:size-10" aria-label="Clear search" onClick={props.onQueryClear}>
-                      <XIcon />
-                    </InputGroupButton>
+            <div className={cn("flex items-center gap-2", !savedMode && "max-md:gap-3")}>
+              <form
+                className={cn("min-w-0 flex-1", !savedMode && "max-md:hidden")}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  props.onQuerySubmit();
+                }}
+              >
+                <InputGroup className={cn(savedMode && "h-10")}>
+                  <InputGroupAddon>
+                    <SearchIcon />
                   </InputGroupAddon>
-                )}
-              </InputGroup>
-            </form>
-            {savedMode && props.action}
+                  <InputGroupInput
+                    value={query}
+                    onChange={(e) => props.onQueryChange(e.target.value)}
+                    placeholder={savedMode ? "Search saved projects, RERA no.…" : "Search project, promoter, address, RERA no.…"}
+                    autoComplete="off"
+                    spellCheck={false}
+                    aria-label="Search projects"
+                    maxLength={100}
+                  />
+                  {query && (
+                    <InputGroupAddon align="inline-end">
+                      <InputGroupButton size="icon-xs" className="max-md:size-10" aria-label="Clear search" onClick={props.onQueryClear}>
+                        <XIcon />
+                      </InputGroupButton>
+                    </InputGroupAddon>
+                  )}
+                </InputGroup>
+              </form>
+              {!savedMode && toggle}
+              {savedMode ? props.action : filterButton}
+              {!savedMode && <div className="min-w-0 flex-1 md:hidden">
+                <SortSelect value={props.sort} searching={searching} onChange={props.onSortChange} />
+              </div>}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              {!savedMode && !compact && (
-                <Button
-                  variant="outline"
-                  className="max-md:hidden"
-                  aria-expanded={props.panelOpen}
-                  onClick={() => props.onPanelOpenChange(!props.panelOpen)}
-                >
-                  <SlidersHorizontalIcon data-icon="inline-start" />
-                  Filters
-                  {props.activeFilters > 0 && <Badge>{props.activeFilters}</Badge>}
-                </Button>
-              )}
-              {savedMode && (
+            {savedMode && <div className="flex flex-wrap items-center gap-2">
                 <p role="status" className="min-w-0 flex-1 basis-24 text-sm text-muted-foreground">
                   {status}
+                  {!loading && !error && props.hiddenByFilters > 0 && ` · ${props.hiddenByFilters.toLocaleString("en-IN")} hidden by filters`}
                 </p>
-              )}
-              {savedMode && !props.needsLogin && (
+              {!props.needsLogin && (
                 <Button variant="outline" aria-haspopup="dialog" onClick={props.onOpenFilters}>
                   <SlidersHorizontalIcon data-icon="inline-start" />
                   Filters
                   {props.activeFilters > 0 && <Badge>{props.activeFilters}</Badge>}
                 </Button>
               )}
-              {savedMode && compared.length >= 2 && (
+              {compared.length >= 2 && (
                 <Button
                   variant="outline"
                   nativeButton={false}
@@ -210,52 +223,67 @@ export default function PropertySidebar(props: Props) {
                 </Button>
               )}
               {!props.needsLogin && toggle}
-              {!compact && (
-                <div className={savedMode ? "w-40 shrink-0" : "min-w-36 flex-1"}>
-                  <SortSelect saved={savedMode} value={props.sort} searching={searching} onChange={props.onSortChange} />
-                </div>
-              )}
-              {!savedMode && (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="ml-auto"
-                  aria-label={compact ? "Expand filters" : "Collapse filters"}
-                  title={compact ? "Expand filters" : "Collapse filters"}
-                  aria-expanded={!compact}
-                  onClick={() => setResultsOnly(!compact)}
-                >
-                  {compact ? <ChevronsDownIcon /> : <ChevronsUpIcon />}
-                </Button>
-              )}
-            </div>
+              <div className="w-40 shrink-0">
+                <SortSelect saved value={props.sort} searching={searching} onChange={props.onSortChange} />
+              </div>
+            </div>}
 
-            {!savedMode && !compact && props.panelOpen && (
-              <PropertyFilters
-                showAreas
-                // Phones open the filters as a sheet from the bottom bar instead (property-explorer.tsx).
-                className="max-md:hidden"
-                filters={props.filters}
-                unit={unit}
-                typeCounts={props.typeCounts}
-                active={props.activeFilters}
-                onChange={props.onFiltersChange}
-                onClear={props.onClearFilters}
-              />
+            {savedMode && !props.needsLogin && (
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <VisitSelect filter value={props.visit} onChange={props.onVisit} />
+                <ShareShortlist ids={props.shareIds} />
+                <Link className="underline underline-offset-4" href="/shortlist">Recently viewed</Link>
+                {props.notesError && <span role="alert">Notes unavailable. Reload to retry.</span>}
+              </div>
             )}
-
-            {!savedMode && !compact && <p className="text-xs text-muted-foreground">{status}</p>}
-            {!compact && !loading && !error && props.hiddenByFilters > 0 && (
-              <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-                {props.hiddenByFilters.toLocaleString("en-IN")} hidden by filters
-                <Button variant="link" size="xs" className="h-auto p-0" onClick={props.onClearFilters}>
-                  Clear filters
-                </Button>
+            {!savedMode && (
+              <div
+                id="map-filter-panel"
+                inert={!props.panelOpen}
+                className={cn(
+                  "grid min-h-0 max-md:hidden motion-safe:transition-[grid-template-rows,opacity] motion-safe:duration-200",
+                  props.panelOpen ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
+                )}
+              >
+                <div className="min-h-0 overflow-y-auto">
+                  <div className="flex flex-col gap-2 pt-3">
+                    <SortSelect value={props.sort} searching={searching} onChange={props.onSortChange} />
+                    {props.activeFilters > 0 && (
+                      <div className="sticky top-0 z-10">
+                        <ActiveFilters filters={props.filters} change={props.onFiltersChange} clear={props.onClearFilters} />
+                      </div>
+                    )}
+                    <PropertyFilters
+                      showAreas
+                      className="max-h-none"
+                      filters={props.filters}
+                      unit={unit}
+                      typeCounts={props.typeCounts}
+                      propertyCounts={props.propertyCounts}
+                      active={props.activeFilters}
+                      onChange={props.onFiltersChange}
+                      onClear={props.onClearFilters}
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+            {!savedMode && (
+              <p role="status" className={cn("pt-2 text-xs text-muted-foreground", !props.panelOpen && "md:sr-only")}>
+                {status}
+                {!loading && !error && props.hiddenByFilters > 0 && ` · ${props.hiddenByFilters.toLocaleString("en-IN")} hidden by filters`}
               </p>
             )}
           </div>
+          {!props.needsLogin && props.activeFilters > 0 && (
+            <div className={cn("shrink-0 px-3", !savedMode && "md:hidden")}>
+              <ActiveFilters filters={props.filters} change={props.onFiltersChange} clear={props.onClearFilters} />
+            </div>
+          )}
           <Separator />
           <ScrollArea className="min-h-0 flex-1">
+            <ResultNavigation scope={JSON.stringify([props.mode, props.searchTerm, props.filters, props.sort])}
+              length={results.length} more={left > 0} load={props.onShowMore} busy={props.fetching || props.loadingMore || loading} />
             {props.needsLogin ? (
               <div className={cn("p-3", props.wide && "p-4")}>
                 <LoginPrompt title="Log in to see your saved properties" description="Save properties from the map and find them here." />
@@ -281,7 +309,9 @@ export default function PropertySidebar(props: Props) {
                           : "No projects found"}
                   </EmptyTitle>
                   <EmptyDescription>
-                    {savedMode
+                    {props.exclusions?.length
+                      ? `Results excluded by ${props.exclusions.join(", ")}.`
+                      : savedMode
                       ? total === 0
                         ? "Search for a project and press Save."
                         : "Try a different search or clear active filters."
@@ -290,10 +320,15 @@ export default function PropertySidebar(props: Props) {
                         : searching && total === 0
                           ? "Try fewer words, a locality name, a promoter name or a RERA number."
                           : total > 0
-                            ? compact ? "Expand filters to change or clear the active filters." : "Every match is hidden by the filters. Use Clear filters above."
+                            ? "Every match is hidden by the active filters."
                             : "Nothing here yet. Move the map or search for a place."}
                   </EmptyDescription>
                 </EmptyHeader>
+                {(props.activeFilters > 0 || props.visit) && total > 0 && (
+                  <Button variant="outline" onClick={() => { props.onVisit(""); props.onClearFilters(); }}>
+                    Search without filters
+                  </Button>
+                )}
               </Empty>
             ) : (
               <ul
@@ -312,6 +347,9 @@ export default function PropertySidebar(props: Props) {
                     inventory={props.inventory[p.id]}
                     current={p.id === props.selectedId}
                     onSelect={props.onSelect}
+                    footer={savedMode && props.notes.has(p.id) ? (
+                      <ShortlistEditor id={p.id} name={p.name} entry={props.notes.get(p.id)!} />
+                    ) : undefined}
                   />
                 ))}
                 {left > 0 && (

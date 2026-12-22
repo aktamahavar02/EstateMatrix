@@ -16,7 +16,6 @@ import type {
   ListSort,
   MapCluster,
   MapProject,
-  AreaPrice,
   PriceGrid,
   ProjectCriteria,
   Professional,
@@ -443,38 +442,49 @@ const PROBLEMS = sql`(
   + (case when ${DEADLINE} <= current_date::text and p.progress_overall_pct < 100 then 1 else 0 end))`;
 
 /** The sidebar's filters, for use where `p` and `i` (LATEST_INVENTORY) are in the query. */
-function filterWhere(c: ProjectCriteria): SQL {
-  const parts: SQL[] = [sql`true`];
+function filterClauses(c: ProjectCriteria) {
+  const clauses: { label: string; condition: SQL }[] = [];
+  const add = (label: string, condition: SQL) => clauses.push({ label, condition });
   if (c.propertyTypes?.length) {
-    parts.push(sql`p.property_types && array[${sql.join(c.propertyTypes.map((type) => sql`${type}`), sql`, `)}]::text[]`);
+    add("Property type", sql`p.property_types && array[${sql.join(c.propertyTypes.map((type) => sql`${type}`), sql`, `)}]::text[]`);
   }
   if (c.types.length)
-    parts.push(
+    add("RERA project type",
       sql`${TYPE_KEY} in (${sql.join(
         c.types.map((t) => sql`${t}`),
         sql`, `,
       )})`,
     );
   // A project with no usable value cannot be said to match, so it drops out while the filter is on.
-  if (c.budgetMin != null) parts.push(sql`p.cost_high >= ${c.budgetMin}`);
-  if (c.budgetMax != null) parts.push(sql`p.cost_low <= ${c.budgetMax}`);
-  if (c.sizeMinM2 != null) parts.push(sql`p.area_high_m2 >= ${c.sizeMinM2}`);
-  if (c.sizeMaxM2 != null) parts.push(sql`p.area_low_m2 <= ${c.sizeMaxM2}`);
-  if (c.unitsMin != null) parts.push(sql`i.total >= ${c.unitsMin}`);
-  if (c.unitsMax != null) parts.push(sql`i.total <= ${c.unitsMax}`);
+  if (c.budgetMin != null) add("Minimum budget", sql`p.cost_high >= ${c.budgetMin}`);
+  if (c.budgetMax != null) add("Maximum budget", sql`p.cost_low <= ${c.budgetMax}`);
+  if (c.sizeMinM2 != null) add("Minimum size", sql`p.area_high_m2 >= ${c.sizeMinM2}`);
+  if (c.sizeMaxM2 != null) add("Maximum size", sql`p.area_low_m2 <= ${c.sizeMaxM2}`);
+  if (c.unitsMin != null) add("Minimum units", sql`i.total >= ${c.unitsMin}`);
+  if (c.unitsMax != null) add("Maximum units", sql`i.total <= ${c.unitsMax}`);
   // "By end of 2027" means still to come by then: a deadline already in the past is a delayed or finished
   // project, not one being handed over in the window the buyer asked about.
   if (c.possessionByYear != null)
-    parts.push(
+    add("Possession year",
       sql`p.possession_year between extract(year from current_date)::int and ${c.possessionByYear}`,
     );
-  if (c.hideFullyBooked) parts.push(sql`not coalesce(${FULLY_BOOKED}, false)`);
-  if (c.recentOnly) parts.push(sql`coalesce(${IS_RECENT}, false)`);
-  if (c.hideProblems) parts.push(sql`${PROBLEMS} = 0`);
+  if (c.hideFullyBooked) add("Hide fully booked", sql`not coalesce(${FULLY_BOOKED}, false)`);
+  if (c.recentOnly) add("Recent RERA update", sql`coalesce(${IS_RECENT}, false)`);
+  if (c.hideProblems) add("Hide problems", sql`${PROBLEMS} = 0`);
   const areas = (c.areas ?? []).map((a) => searchTokens(a).join(" ")).filter(Boolean);
   if (areas.length)
-    parts.push(sql`(${sql.join(areas.map((a) => sql`${haystack} like ${`%${a}%`}`), sql` or `)})`);
-  return sql.join(parts, sql` and `);
+    add("Area", sql`(${sql.join(areas.map((a) => sql`${haystack} like ${`%${a}%`}`), sql` or `)})`);
+  return clauses;
+}
+
+function filterWhere(c: ProjectCriteria): SQL {
+  return sql.join([sql`true`, ...filterClauses(c).map((f) => f.condition)], sql` and `);
+}
+
+function exclusions(c: ProjectCriteria) {
+  const failures = filterClauses(c).map(({ label, condition }) =>
+    sql`case when ${condition} then null else ${label}::text end`);
+  return sql`array_remove(array[${sql.join(failures, sql`, `)}]::text[], null)`;
 }
 
 /** Above this many projects in scope, the map gets grouped counts instead of one dot each. */
@@ -493,8 +503,11 @@ export async function readMapData(
 ): Promise<Omit<SearchResult, "flagged">> {
   const scope = await resolveScope(input);
   const filtered = filterWhere(input.criteria);
+  const otherFilters = filterWhere({ ...input.criteria, propertyTypes: [] });
+  const inScope = sql`${scope.where}${input.bbox && !input.query?.trim() ? sql` and ${LOCATED}` : sql``}`;
   const counted = await db.execute(sql`
-    select ${TYPE_KEY} as type_key,
+    select ${TYPE_KEY} as type_key, p.property_types,
+           count(*) filter (where ${otherFilters})::int as eligible,
            count(*)::int as total,
            count(*) filter (where ${filtered})::int as matching,
            count(*) filter (where ${filtered} and ${LOCATED})::int as located,
@@ -504,8 +517,8 @@ export async function readMapData(
            max(p.lng) filter (where ${filtered} and ${LOCATED}) as east
     from project p
     ${LATEST_INVENTORY}
-    where ${scope.where}${input.bbox && !input.query?.trim() ? sql` and ${LOCATED}` : sql``}
-    group by 1
+    where ${inScope}
+    group by 1, 2
   `);
 
   const counts: SearchResult["counts"] = {
@@ -513,13 +526,17 @@ export async function readMapData(
     matching: 0,
     unlocated: 0,
     byType: {},
+    byProperty: {},
   };
   let located = 0;
   const box: Bounds = { south: 90, north: -90, west: 180, east: -180 };
   for (const r of counted.rows as Record<string, any>[]) {
     counts.total += r.total;
     counts.matching += r.matching;
-    counts.byType[r.type_key] = r.total;
+    counts.byType[r.type_key] = (counts.byType[r.type_key] ?? 0) + r.total;
+    for (const type of r.property_types) {
+      counts.byProperty[type] = (counts.byProperty[type] ?? 0) + r.eligible;
+    }
     located += r.located;
     if (r.south != null) {
       box.south = Math.min(box.south, Number(r.south));
@@ -527,6 +544,12 @@ export async function readMapData(
       box.west = Math.min(box.west, Number(r.west));
       box.east = Math.max(box.east, Number(r.east));
     }
+  }
+  if (counts.total && !counts.matching) {
+    const reasons = await db.execute(sql`
+      select distinct unnest(${exclusions(input.criteria)}) as label
+      from project p ${LATEST_INVENTORY} where ${inScope} order by label`);
+    counts.exclusions = reasons.rows.map((r) => String(r.label));
   }
   counts.unlocated = counts.matching - located;
   const bounds = located > 0 ? box : null;
@@ -681,7 +704,7 @@ export async function projectRows(
   const res = await db.execute(sql`
     select p.id, p.name, p.promoter_name, p.project_type, p.address, p.lat, p.lng, p.bad_coordinates,
            p.property_types, p.classification_source,
-           ${savedCriteria ? sql`p.reg_no, ${TYPE_KEY} as type_key, (${filterWhere(savedCriteria)}) as matches,` : sql``}
+           ${savedCriteria ? sql`p.reg_no, ${TYPE_KEY} as type_key, ${exclusions(savedCriteria)} as exclusions,` : sql``}
            p.area_low_m2, p.area_high_m2, p.cost_low, p.cost_high,
            p.cover_image_uid, ci.kind as image_kind, ci.hash as image_hash, ci.sizes as image_sizes,
            i.total, i.booked, i.unbooked, i.as_of, ${PROBLEMS} as problems
@@ -706,7 +729,7 @@ export async function projectRows(
   `);
   const n = (v: unknown) => (v == null ? null : Number(v));
   return (res.rows as Record<string, any>[]).map((r) => ({
-    matches: !savedCriteria || r.matches === true,
+    exclusions: (r.exclusions ?? []) as string[],
     typeKey: r.type_key as string | undefined,
     project: {
       ...(savedCriteria ? { regNo: r.reg_no as string } : {}),
@@ -762,7 +785,7 @@ export async function readSavedProjects(
     undefined,
     criteria,
   );
-  const rows = saved.filter((r) => r.matches);
+  const rows = saved.filter((r) => !r.exclusions.length);
   const byType: Record<string, number> = {};
   for (const { typeKey } of saved) {
     if (typeKey) byType[typeKey] = (byType[typeKey] ?? 0) + 1;
@@ -771,6 +794,7 @@ export async function readSavedProjects(
   for (const r of rows) if (r.inventory) inventory[r.project.id] = r.inventory;
   return {
     total: saved.length,
+    candidates: criteria ? saved.map(({ project, exclusions }) => ({ project, exclusions })) : [],
     byType,
     markers: rows.map((r) => r.project),
     inventory,
@@ -1526,43 +1550,6 @@ export async function readPriceGrid(input: {
   };
 }
 
-/** Rings to look in, nearest first: the first with enough projects of the same type is used. */
-const AREA_PRICE_RADII_KM = [2, 5] as const;
-
-/**
- * The median rate of projects of the same type around this one, excluding itself: within 2 km, or 5 km when
- * 2 km holds too few. Null when the project has no rate or no location, or the area has too few to compare.
- */
-export async function readAreaPrice(projectId: number): Promise<AreaPrice | null> {
-  // Distance in km on a flat approximation, fine at these distances.
-  const km = sql`sqrt(power((p.lat - me.lat) * 111.32, 2) + power((p.lng - me.lng) * 111.32 * cos(radians(me.lat)), 2))`;
-  const res = await db.execute(sql`
-    with me as (
-      select p.lat, p.lng, p.project_type from project p where p.id = ${projectId} and ${LOCATED} and ${HAS_RATE}
-    )
-    select ${sql.join(
-      AREA_PRICE_RADII_KM.map(
-        (r) => sql`count(*) filter (where ${km} <= ${r})::int as n_${sql.raw(String(r))},
-          percentile_cont(0.5) within group (order by ${RATE}) filter (where ${km} <= ${r}) as m_${sql.raw(String(r))}`,
-      ),
-      sql`, `,
-    )}
-    from project p, me
-    where p.id <> ${projectId} and ${LOCATED} and ${HAS_RATE}
-      and p.project_type is not distinct from me.project_type
-      and p.lat between me.lat - 0.05 and me.lat + 0.05
-      and p.lng between me.lng - 0.06 and me.lng + 0.06`);
-  const r = res.rows[0] as Record<string, any> | undefined;
-  if (!r) return null;
-  for (const radius of AREA_PRICE_RADII_KM) {
-    const count = Number(r[`n_${radius}`] ?? 0);
-    if (count >= PRICE_MIN_PROJECTS) {
-      return { medianPerSqm: Math.round(Number(r[`m_${radius}`])), count, radiusKm: radius };
-    }
-  }
-  return null;
-}
-
 /**
  * Replace a promoter's GujRERA track record in one transaction: its `promoter_track_link` rows, the
  * `project_track` summary of every project they name (last write wins), and `promoter.track_fetched_at`.
@@ -1724,4 +1711,34 @@ export async function promotersNeedingTrack(opts: { all?: boolean; limit?: numbe
     ${opts.limit ? sql`limit ${opts.limit}` : sql``}
   `);
   return (res.rows as { id: number }[]).map((r) => Number(r.id));
+}
+
+export async function readShortlistEntries(userId: string) {
+  const u = t.userProjects;
+  return db.select({ id: u.projectId, note: u.note, status: u.visitStatus }).from(u).where(eq(u.userId, userId));
+}
+
+export async function updateShortlistEntry(userId: string, id: number, note: string, status: string | null) {
+  const u = t.userProjects;
+  const [updated] = await db.update(u).set({ note: note || null, visitStatus: status })
+    .where(and(eq(u.userId, userId), eq(u.projectId, id))).returning({ id: u.projectId });
+  return updated;
+}
+
+export async function readPublicList(ids: number[]) {
+  const rows = await projectRows(sql`p.id in (${sql.join(ids.map((id) => sql`${id}`), sql`, `)})`, sql`p.id`);
+  return rows.map(({ project, inventory }) => ({ project, inventory }));
+}
+
+// Only aggregate dated, currently booked agreements. No individual unit records leave this query.
+export async function readSales(projectId: number) {
+  const result = await db.execute(sql`
+    select case when agreement_date between date '2000-01-01' and current_date
+      then to_char(agreement_date, 'YYYY-"Q"Q') end as quarter, count(*)::int as units,
+      to_char(current_date, 'YYYY-"Q"Q') as current_quarter
+    from project_unit where project_id=${projectId} and booked
+    group by 1 order by 1`);
+  return result.rows.map((r) => ({
+    quarter: r.quarter as string | null, units: Number(r.units), currentQuarter: String(r.current_quarter),
+  }));
 }

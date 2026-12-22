@@ -28,9 +28,18 @@
   --input: oklch(0.922 0 0);
   /* Focus rings need 3:1 against the page: neutral-500 on white, neutral-400 on near-black. */
   --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.809 0.105 251.813);
-  --chart-2: oklch(0.623 0.214 259.815);
-  --chart-3: oklch(0.546 0.245 262.881);
+  --beta: #6d28d9;
+  --chart-construction: #10b981;
+  --chart-bookings: #3b82f6;
+  --chart-planned: var(--chart-bookings);
+  --chart-partial: color-mix(in srgb, var(--chart-bookings) 50%, transparent);
+  --chart-expenditure: #8b5cf6;
+  --chart-principal: #2563eb;
+  --chart-interest: #ea580c;
+  --chart-fees: #0d9488;
+  --chart-1: var(--primary);
+  --chart-2: var(--muted-foreground);
+  --chart-3: var(--warning);
   --chart-4: oklch(0.488 0.243 264.376);
   --chart-5: oklch(0.424 0.199 265.638);
   --radius: 0.625rem;
@@ -45,6 +54,7 @@
 }
 
 .dark {
+  --beta: #c4b5fd;
   --background: oklch(0.145 0 0);
   --foreground: oklch(0.985 0 0);
   --card: oklch(0.205 0 0);
@@ -65,9 +75,10 @@
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
   --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.809 0.105 251.813);
-  --chart-2: oklch(0.623 0.214 259.815);
-  --chart-3: oklch(0.546 0.245 262.881);
+  --chart-principal: var(--chart-bookings);
+  --chart-1: var(--primary);
+  --chart-2: var(--muted-foreground);
+  --chart-3: var(--warning);
   --chart-4: oklch(0.488 0.243 264.376);
   --chart-5: oklch(0.424 0.199 265.638);
   --sidebar: oklch(0.205 0 0);
@@ -81,6 +92,7 @@
 }
 
 @theme inline {
+  --color-beta: var(--beta);
   --font-sans: "Inter Variable", sans-serif;
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);

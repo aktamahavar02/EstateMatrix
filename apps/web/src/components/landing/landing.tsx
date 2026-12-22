@@ -2,7 +2,7 @@ import { Badge } from "@niveshghar/ui/components/badge";
 import { Button } from "@niveshghar/ui/components/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@niveshghar/ui/components/card";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@niveshghar/ui/components/input-group";
-import { Progress, ProgressLabel, ProgressValue } from "@niveshghar/ui/components/progress";
+import { MetricBar } from "@/components/metric-bar";
 import { Separator } from "@niveshghar/ui/components/separator";
 import { cn } from "@niveshghar/ui/lib/utils";
 import {
@@ -209,18 +209,9 @@ function SampleRecord() {
       </CardHeader>
       <CardContent className="flex flex-col gap-6">
         <div className="fill-on-view flex flex-col gap-4">
-          <Progress value={booked}>
-            <ProgressLabel>{`Booked: ${SAMPLE.units.booked} of ${SAMPLE.units.total} units`}</ProgressLabel>
-            <ProgressValue />
-          </Progress>
-          <Progress value={SAMPLE.built}>
-            <ProgressLabel>Construction done</ProgressLabel>
-            <ProgressValue />
-          </Progress>
-          <Progress value={SAMPLE.timeUsed}>
-            <ProgressLabel>Time used</ProgressLabel>
-            <ProgressValue />
-          </Progress>
+          <MetricBar metric="bookings" value={booked} label={`Booked · ${SAMPLE.units.booked} of ${SAMPLE.units.total} units`} caption={`${booked}%`} />
+          <MetricBar metric="construction" value={SAMPLE.built} label="Construction done" caption={`${SAMPLE.built}%`} />
+          <MetricBar metric="planned" value={SAMPLE.timeUsed} label="Time used" caption={`${SAMPLE.timeUsed}%`} />
         </div>
         <Separator />
         <div className="flex flex-col gap-3">

@@ -11,9 +11,10 @@ import {
   CardHeader,
   CardTitle,
 } from "@niveshghar/ui/components/card";
+import { Drawer, DrawerContent, DrawerTitle } from "@niveshghar/ui/components/drawer";
 import { Skeleton } from "@niveshghar/ui/components/skeleton";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRightIcon, XIcon } from "lucide-react";
+import { ArrowRightIcon, ChevronsDownIcon, ChevronsUpIcon, XIcon } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
@@ -42,11 +43,12 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
  * `takeFocus`: the list the visitor picked from was just hidden (phones), so focus moves here rather than being
  * lost with the row it was on.
  */
-export default function PropertyPreview({ id, onClose, takeFocus = false }: { id: number; onClose: () => void; takeFocus?: boolean }) {
+export default function PropertyPreview({ id, onClose, mobile = false, takeFocus = false }: { mobile?: boolean; id: number; onClose: () => void; takeFocus?: boolean }) {
   const card = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (takeFocus) card.current?.focus({ preventScroll: true });
   }, [takeFocus]);
+  const [expanded, setExpanded] = useState(false);
   const [photoBroken, setPhotoBroken] = useState(false);
   const q = useQuery({
     ...trpc.rera.basic.queryOptions({ id }),
@@ -62,8 +64,9 @@ export default function PropertyPreview({ id, onClose, takeFocus = false }: { id
   const perArea = p ? pricePerArea(p, unit) : null;
 
   useEffect(() => {
+    if (mobile) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (e.key !== "Escape" || e.defaultPrevented || document.querySelector('[role="alertdialog"]')) return;
       // Escape in a search box or an open dropdown belongs to that control.
       const target = e.target as HTMLElement | null;
       if (target?.closest("input, textarea, select, [role=listbox], [role=combobox], [role=menu]")) return;
@@ -76,23 +79,32 @@ export default function PropertyPreview({ id, onClose, takeFocus = false }: { id
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
+  }, [mobile, onClose]);
 
   const close = (
-    <CardAction>
+    <CardAction className="flex">
+      {mobile && (
+        <Button variant="ghost" size="icon-sm" className="size-10"
+          aria-label={expanded ? "Collapse preview" : "Expand preview"}
+          aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          {expanded ? <ChevronsDownIcon /> : <ChevronsUpIcon />}
+        </Button>
+      )}
       <Button variant="ghost" size="icon-sm" className="max-md:size-10" aria-label="Close preview" onClick={onClose}>
         <XIcon />
       </Button>
     </CardAction>
   );
 
-  return (
+  const preview = (
     <Card
       ref={card}
       tabIndex={-1}
       role="region"
       aria-label="Project preview"
-      className="outline-none absolute top-3 right-3 z-[1000] md:@max-[1100px]:top-14 max-h-[calc(100%-7rem)] w-80 max-w-[calc(100%-1.5rem)] overflow-y-auto overscroll-contain shadow-lg max-md:top-auto max-md:right-0 max-md:bottom-0 max-md:left-0 max-md:max-h-[75%] max-md:w-full max-md:max-w-none">
+      className={mobile
+        ? "min-h-0 flex-1 overflow-y-auto overscroll-contain shadow-none outline-none"
+        : "absolute top-3 right-3 z-[1000] max-h-[calc(100%-7rem)] w-80 max-w-[calc(100%-1.5rem)] overflow-y-auto overscroll-contain shadow-lg outline-none @max-[1100px]:top-14"}>
       {q.isPending ? (
         <>
           <CardHeader>
@@ -131,7 +143,9 @@ export default function PropertyPreview({ id, onClose, takeFocus = false }: { id
             {close}
           </CardHeader>
           {cover && !photoBroken && (
-            <div className="aspect-video w-full bg-muted max-md:aspect-[21/9]">
+            <div className={mobile
+              ? expanded ? "h-[28dvh] w-full shrink-0 bg-muted" : "h-[16dvh] w-full shrink-0 bg-muted"
+              : "aspect-video w-full bg-muted"}>
               <Photo
                 key={cover}
                 src={cover}
@@ -166,7 +180,7 @@ export default function PropertyPreview({ id, onClose, takeFocus = false }: { id
               {p.lat == null && <Row label="Map">No location data available</Row>}
             </dl>
           </CardContent>
-          <CardFooter className="gap-2 max-md:sticky max-md:bottom-0 max-md:bg-card">
+          <CardFooter className="gap-2 max-md:mt-auto max-md:sticky max-md:bottom-0 max-md:bg-card max-md:pb-[max(1rem,env(safe-area-inset-bottom))]">
             <Button size="sm" className="flex-1 max-md:h-10" nativeButton={false} render={<Link href={`/projects/${id}`} />}>
               View details
               <ArrowRightIcon data-icon="inline-end" />
@@ -177,5 +191,17 @@ export default function PropertyPreview({ id, onClose, takeFocus = false }: { id
         </>
       )}
     </Card>
+  );
+  if (!mobile) return preview;
+  return (
+    <Drawer defaultOpen modal={false} showSwipeHandle snapPoints={[0.58, 0.88]}
+      snapPoint={expanded ? 0.88 : 0.58}
+      onSnapPointChange={(point) => setExpanded(point === 0.88)}
+      onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DrawerContent className="h-[88dvh] bg-card pb-[var(--drawer-snap-point-offset,0px)]">
+        <DrawerTitle className="sr-only">{p?.name ?? "Project preview"}</DrawerTitle>
+        {preview}
+      </DrawerContent>
+    </Drawer>
   );
 }

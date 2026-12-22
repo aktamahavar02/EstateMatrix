@@ -47,7 +47,7 @@ function useNearby(id: number, point: { lat: number; lng: number }) {
 
 function Rows({ data }: { data: NearbyData }) {
   return (
-    <div className="flex flex-col gap-4">
+    <div className="gap-6 lg:columns-2">
       {NEARBY_GROUPS.map((g) => {
         const cats = NEARBY_CATEGORIES.filter((c) => c.group === g.key);
         const caution = g.key === "caution";
@@ -56,7 +56,7 @@ function Rows({ data }: { data: NearbyData }) {
         const shown = cats.filter((c) => data[c.key] && (!caution || data[c.key]!.within > 0));
         if (shown.length === 0) return null;
         return (
-          <section key={g.key} className="flex flex-col gap-2">
+          <section key={g.key} className="mb-4 flex break-inside-avoid flex-col gap-2 last:mb-0">
             <h3 className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
               {/* The same colour as this group's markers on the map above. */}
               <span aria-hidden className="inline-block size-2 rounded-full" style={{ background: GROUP_COLORS[g.key] }} />
@@ -103,7 +103,7 @@ export default function NearbyCard({ id, point }: { id: number; point: { lat: nu
   const data = view.data?.data ?? null;
 
   return (
-    <Card>
+    <Card className="lg:col-span-2">
       <CardHeader>
         <CardTitle>Nearby</CardTitle>
         <CardDescription>

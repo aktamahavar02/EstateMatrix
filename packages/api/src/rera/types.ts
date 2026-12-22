@@ -155,6 +155,8 @@ export type SearchResult = {
     matching: number;
     unlocated: number;
     byType: Record<string, number>;
+    byProperty: Record<string, number>;
+    exclusions?: string[];
   };
   /** The area holding every filtered project on the map. */
   bounds: Bounds | null;
@@ -187,7 +189,11 @@ export type ProjectListPage = {
 export type SavedProjects = Pick<
   SearchResult,
   "markers" | "inventory" | "polygons"
-> & { total: number; byType: Record<string, number> };
+> & {
+  total: number;
+  byType: Record<string, number>;
+  candidates: { project: MapProject; exclusions: string[] }[];
+};
 
 /** Saved facts about a project. Public: needs no login and no per-project GujRERA call. */
 export type ProjectImage = {
@@ -484,12 +490,4 @@ export type PriceGrid = {
   cells: PriceCell[];
   /** Across every priced project in view: the colour scale runs from `low` (green) through `mid` to `high` (red). */
   scale: { low: number; mid: number; high: number; count: number } | null;
-};
-
-/** A project's price against similar projects around it. */
-export type AreaPrice = {
-  medianPerSqm: number;
-  count: number;
-  /** How far around the project the others were taken from. */
-  radiusKm: number;
 };

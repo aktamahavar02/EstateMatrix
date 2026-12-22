@@ -18,6 +18,8 @@ import { ScrollToTop } from "@/components/scroll-to-top";
 import { trpc } from "@/utils/trpc";
 
 import { filterParams, readUrlFilters } from "./url-filters";
+import { ActiveFilters } from "./active-filters";
+import { ResultNavigation } from "./result-navigation";
 import AreaChips from "./area-chips";
 import { PAGE_SIZE, type SortKey } from "./constants";
 import { activeFilterCount, clearFilters, type FilterState, toCriteria } from "./filters";
@@ -93,7 +95,10 @@ export default function HomeList({ q }: { q: string }) {
     <div className="h-full overflow-y-auto">
       <div className="flex w-full flex-col gap-4 p-4">
         <div className="flex flex-col gap-1">
-          <h1 className="text-2xl font-semibold max-md:text-xl">Find a property in Gujarat</h1>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h1 className="text-2xl font-semibold max-md:text-xl">Find a property in Gujarat</h1>
+            <Link href="/shortlist" className="text-sm underline underline-offset-4">Recently viewed</Link>
+          </div>
           <p className="text-sm text-muted-foreground">Search RERA-registered projects, then explore them on the map.</p>
         </div>
 
@@ -184,6 +189,7 @@ export default function HomeList({ q }: { q: string }) {
               filters={filters}
               unit={unit}
               typeCounts={typeCounts}
+              propertyCounts={counts?.byProperty}
               active={active}
               onChange={setFilters}
               onClear={() => clearFilters(filters, setFilters)}
@@ -196,6 +202,11 @@ export default function HomeList({ q }: { q: string }) {
           </aside>
 
           <section className="flex min-w-0 flex-col gap-3">
+            <ResultNavigation scope={JSON.stringify(["search", q, filters, sort])} length={items.length}
+              more={!!list.hasNextPage} busy={loading || list.isFetching || updating} load={() => void list.fetchNextPage()} />
+            {active > 0 && <div className="sticky top-0 z-10 bg-background max-md:top-14">
+              <ActiveFilters filters={filters} change={setFilters} clear={() => clearFilters(filters, setFilters)} />
+            </div>}
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 variant="outline"
@@ -220,6 +231,7 @@ export default function HomeList({ q }: { q: string }) {
                   {!loading && !updating && hidden > 0 && ` · ${hidden.toLocaleString("en-IN")} hidden by filters`}
                 </span>
               </p>
+              <span className="hidden text-xs text-muted-foreground xl:inline" title="J next, K previous, Enter open">J / K to browse</span>
               {toggle}
               <div className="w-56 max-w-full max-md:w-auto max-md:min-w-0 max-md:flex-1">
                 <SortSelect value={sort} searching={!!q} onChange={setSort} />
@@ -247,13 +259,13 @@ export default function HomeList({ q }: { q: string }) {
                   <EmptyTitle>{q ? `No projects match “${q}”` : "No projects found"}</EmptyTitle>
                   <EmptyDescription>
                     {hidden > 0
-                      ? "Every match is hidden by the filters."
+                      ? `${hidden} hidden by filters. Check ${counts?.exclusions?.join(", ") || "your active filters"}.`
                       : "Try fewer words, a locality name, a promoter name or a RERA number."}
                   </EmptyDescription>
                 </EmptyHeader>
                 {hidden > 0 && (
                   <Button variant="outline" size="sm" onClick={() => clearFilters(filters, setFilters)}>
-                    Clear filters
+                    Search without filters
                   </Button>
                 )}
               </Empty>

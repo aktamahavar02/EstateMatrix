@@ -1,5 +1,6 @@
 "use client";
 import { PROPERTY_TYPES, PROPERTY_LABELS } from "@niveshghar/api/rera/property-types";
+import { PropertyTypeBeta } from "./property-type-badges";
 import AreaChips from "./area-chips";
 import { AREA_UNITS, type AreaUnit } from "@niveshghar/api/preferences";
 import { ChevronDownIcon } from "lucide-react";
@@ -35,7 +36,7 @@ function TypeSection({ title, count, beta, children }: {
     <details className="group/type shrink-0">
       <summary className="flex min-h-9 cursor-pointer list-none items-center gap-2 text-xs font-medium max-md:min-h-11 [&::-webkit-details-marker]:hidden">
         {title}
-        {beta && <span className="rounded bg-muted px-1.5 py-0.5 text-[10px]">Beta</span>}
+        {beta && <PropertyTypeBeta />}
         {count > 0 && <span className="text-muted-foreground">{count} selected</span>}
         <ChevronDownIcon aria-hidden className="ml-auto size-4 group-open/type:rotate-180" />
       </summary>
@@ -217,6 +218,7 @@ function Range({
 export default function PropertyFilters({
   filters,
   unit,
+  propertyCounts,
   showAreas,
   typeCounts,
   active,
@@ -226,6 +228,7 @@ export default function PropertyFilters({
 }: {
   filters: FilterState;
   unit: AreaUnit;
+  propertyCounts?: Record<string, number>;
   showAreas?: boolean;
   typeCounts: Map<string, number>;
   /** How many filters are on. */
@@ -327,6 +330,9 @@ export default function PropertyFilters({
               })}
             />
             {PROPERTY_LABELS[type]}
+            <span aria-hidden className="ml-auto text-xs tabular-nums text-muted-foreground">
+              {propertyCounts ? (propertyCounts[type] ?? 0).toLocaleString("en-IN") : "…"}
+            </span>
           </Label>
         ))}
       </TypeSection>

@@ -25,7 +25,8 @@
  */
 @supports (animation-timeline: view()) {
   @media (prefers-reduced-motion: no-preference) {
-    .fill-on-view [data-slot="progress-indicator"] {
+    .fill-on-view [data-slot="progress-indicator"],
+    .fill-on-view .recharts-bar-rectangle {
       transform-origin: left;
       animation: fill-on-view linear both;
       animation-timeline: view();
@@ -136,4 +137,11 @@
 body {
   padding-left: env(safe-area-inset-left);
   padding-right: env(safe-area-inset-right);
+}
+
+/* Keep the development launcher off mobile search results and the preview's Save action. */
+@media (width < 48rem) {
+  body:has([data-slot="drawer-popup"], [data-slot="sheet-content"]) .tsqd-open-btn-container {
+    display: none;
+  }
 }
