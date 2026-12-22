@@ -1,4 +1,10 @@
 "use client";
+import { ToggleGroup, ToggleGroupItem } from "@niveshghar/ui/components/toggle-group";
+import { Accordion, AccordionItem, AccordionTrigger, AccordionContent } from "@niveshghar/ui/components/accordion";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@niveshghar/ui/components/collapsible";
+import {
+  Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow,
+} from "@niveshghar/ui/components/table";
 import {
   buyingCost,
   financePlan,
@@ -198,21 +204,16 @@ function Control({
         onValueChange={(v) => onChange(Array.isArray(v) ? v[0] : v)}
       />
       {presets && (
-        <div role="group" aria-label={`${label} presets`} className="flex gap-1.5">
+        <ToggleGroup aria-label={`${label} presets`} variant="outline" size="sm"
+          className="w-full gap-1.5" value={presets.includes(value) ? [String(value)] : []}
+          onValueChange={([next]) => { if (next) onChange(Number(next)); }}>
           {presets.map((n) => (
-            <Button
-              type="button"
-              key={n}
-              size="sm"
-              variant={n === value ? "default" : "outline"}
-              aria-pressed={n === value}
-              className="min-w-0 flex-1 rounded-full px-1 tabular-nums max-lg:min-h-9 lg:max-w-18"
-              onClick={() => onChange(n)}
-            >
+            <ToggleGroupItem key={n} value={String(n)}
+              className="min-w-0 flex-1 rounded-full px-1 tabular-nums aria-pressed:bg-primary aria-pressed:text-primary-foreground max-lg:min-h-9 lg:max-w-18">
               {n}{suffix === "years" ? " yrs" : "%"}
-            </Button>
+            </ToggleGroupItem>
           ))}
-        </div>
+        </ToggleGroup>
       )}
     </div>
   );
@@ -238,27 +239,23 @@ function Segmented<T extends string>({
   wide?: boolean;
 }) {
   return (
-    <div role="group" aria-label={label} className={cn("flex border", wide && "w-full")}>
+    <ToggleGroup<T> aria-label={label} value={[value]} spacing={0}
+      className={cn("border", wide && "w-full")}
+      onValueChange={([next]) => { if (next) onChange(next); }}>
       {options.map((o) => (
-        <button
+        <ToggleGroupItem
           key={o.value}
-          type="button"
+          value={o.value}
           aria-label={o.label}
-          aria-pressed={value === o.value}
-          onClick={() => onChange(o.value)}
           className={cn(
-            "text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring",
-            wide
-              ? "h-8 flex-1 px-2 max-md:h-10"
-              // The compact switch sits in a label row; on phones its tap area reaches 40px tall without moving the row.
-              : "relative h-5 min-w-6 px-1.5 max-md:h-8 max-md:min-w-10 max-md:after:absolute max-md:after:inset-x-0 max-md:after:-inset-y-1",
-            value === o.value ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted",
+            "text-muted-foreground aria-pressed:bg-primary aria-pressed:text-primary-foreground",
+            wide ? "h-8 flex-1 max-md:h-10" : "relative h-5 min-w-6 max-md:h-8 max-md:min-w-10 max-md:after:absolute max-md:after:inset-x-0 max-md:after:-inset-y-1",
           )}
         >
           {o.text}
-        </button>
+        </ToggleGroupItem>
       ))}
-    </div>
+    </ToggleGroup>
   );
 }
 
@@ -271,21 +268,19 @@ const PLAN_MODES = [
   { value: "cash", text: "Available savings" },
 ] as const;
 
-function CostSection({ title, summary, expanded, children }: {
+function CostSection({ title, summary, children }: {
   title: string;
   summary: string;
-  expanded?: boolean;
   children: React.ReactNode;
 }) {
   return (
-    <details open={expanded} className="group/section min-w-0 border-t">
-      <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 py-2 text-sm font-medium [&::-webkit-details-marker]:hidden">
+    <AccordionItem value={title} className="min-w-0 border-t not-last:border-b-0">
+      <AccordionTrigger className="min-h-12 items-center gap-2 py-2 text-sm">
         {title}
         <span className="ml-auto text-right text-xs font-normal text-muted-foreground">{summary}</span>
-        <ChevronDownIcon aria-hidden className="size-4 shrink-0 group-open/section:rotate-180" />
-      </summary>
-      <div className="flex flex-col gap-5 pt-2 pb-5">{children}</div>
-    </details>
+      </AccordionTrigger>
+      <AccordionContent className="flex flex-col gap-5 pt-2 pb-5">{children}</AccordionContent>
+    </AccordionItem>
   );
 }
 
@@ -372,14 +367,13 @@ function YearlyTable({ home, other }: { home: LoanYear[]; other: LoanYear[] }) {
   const years = (p: { from: number; to: number }) => (p.from === p.to ? `Year ${p.from}` : `Years ${p.from}–${p.to}`);
 
   return (
-    <details className="group lg:col-span-2">
-      <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-10 [&::-webkit-details-marker]:hidden">
-        <ChevronDownIcon aria-hidden className="size-4 transition-transform group-open:rotate-180" />
+    <Collapsible className="lg:col-span-2">
+      <CollapsibleTrigger className="group/emi flex w-fit cursor-pointer items-center gap-1.5 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-10 [&::-webkit-details-marker]:hidden">
+        <ChevronDownIcon aria-hidden className="size-4 transition-transform group-aria-expanded/emi:rotate-180" />
         Year-by-year EMIs
         <span className="font-normal text-muted-foreground">· {rows.length} years</span>
-      </summary>
-
-      <div className="mt-3 flex flex-col gap-3">
+      </CollapsibleTrigger>
+      <CollapsibleContent className="mt-3 flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-muted-foreground">
           <span className="flex items-center gap-1.5">
             <span aria-hidden className={cn("size-2.5 rounded-sm", PRINCIPAL_SWATCH)} />
@@ -406,67 +400,65 @@ function YearlyTable({ home, other }: { home: LoanYear[]; other: LoanYear[] }) {
         </div>
 
         <RepaymentChart rows={rows} />
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <caption className="sr-only">
-              For each year: principal and interest paid, and the balance left at the end of the year
-            </caption>
-            <thead className="text-xs text-muted-foreground">
-              <tr className="border-b">
-                <th scope="col" className="w-12 py-2 pr-2 text-left font-normal">
-                  Year
-                </th>
-                <th scope="col" className="px-2 py-2 text-right font-normal">
-                  Principal
-                </th>
-                <th scope="col" className="px-2 py-2 text-right font-normal">
-                  Interest
-                </th>
-                <th scope="col" className="py-2 pl-2 text-right font-normal">
-                  Balance left
-                </th>
-              </tr>
-            </thead>
-            {phases.map((ph) => (
-              <tbody key={ph.from}>
-                <tr>
-                  <th
-                    scope="rowgroup"
-                    colSpan={4}
-                    className={cn("pb-1.5 text-left font-normal", ph.from === 1 ? "pt-2" : "pt-5")}
-                  >
-                    <span className="text-xs text-muted-foreground">{years(ph)} · </span>
-                    <span className="font-medium tabular-nums">{rupees(ph.home + ph.other)} a month</span>
-                    {ph.home > 0 && ph.other > 0 && (
-                      <span className="text-xs text-muted-foreground tabular-nums">
-                        {" "}
-                        ({rupees(ph.home)} home + {rupees(ph.other)} other)
-                      </span>
-                    )}
-                    {ph.from > 1 && (
-                      <span className="text-xs text-muted-foreground">
-                        {" "}
-                        · {ph.other === 0 ? "other loan repaid" : "home loan repaid"}
-                      </span>
-                    )}
-                  </th>
-                </tr>
-                {rows.slice(ph.from - 1, ph.to).map((r) => (
-                  <tr key={r.year} className="border-t">
-                    <td className="py-1.5 pr-2 text-muted-foreground tabular-nums">{r.year}</td>
-                    <td className="px-2 py-1.5 text-right tabular-nums">{inrCompact(r.principal)}</td>
-                    <td className="px-2 py-1.5 text-right text-muted-foreground tabular-nums">{inrCompact(r.interest)}</td>
-                    <td className="py-1.5 pl-2 text-right font-medium tabular-nums">
-                      {r.balance >= 1 ? inrCompact(r.balance) : "Repaid"}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            ))}
-          </table>
-        </div>
-      </div>
-    </details>
+        <Table className="w-full text-sm">
+          <TableCaption className="sr-only">
+            Annual principal, interest and remaining loan balance
+          </TableCaption>
+          <TableHeader className="text-xs text-muted-foreground">
+            <TableRow className="border-b">
+              <TableHead scope="col" className="w-12 py-2 pr-2 text-left font-normal">
+                Year
+              </TableHead>
+              <TableHead scope="col" className="px-2 py-2 text-right font-normal">
+                Principal
+              </TableHead>
+              <TableHead scope="col" className="px-2 py-2 text-right font-normal">
+                Interest
+              </TableHead>
+              <TableHead scope="col" className="py-2 pl-2 text-right font-normal">
+                Balance left
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          {phases.map((ph) => (
+            <TableBody key={ph.from}>
+              <TableRow>
+                <TableHead
+                  scope="rowgroup"
+                  colSpan={4}
+                  className={cn("pb-1.5 text-left font-normal whitespace-normal", ph.from === 1 ? "pt-2" : "pt-5")}
+                >
+                  <span className="text-xs text-muted-foreground">{years(ph)} · </span>
+                  <span className="font-medium tabular-nums">{rupees(ph.home + ph.other)} a month</span>
+                  {ph.home > 0 && ph.other > 0 && (
+                    <span className="text-xs text-muted-foreground tabular-nums">
+                      {" "}
+                      ({rupees(ph.home)} home + {rupees(ph.other)} other)
+                    </span>
+                  )}
+                  {ph.from > 1 && (
+                    <span className="text-xs text-muted-foreground">
+                      {" "}
+                      · {ph.other === 0 ? "other loan repaid" : "home loan repaid"}
+                    </span>
+                  )}
+                </TableHead>
+              </TableRow>
+              {rows.slice(ph.from - 1, ph.to).map((r) => (
+                <TableRow key={r.year} className="border-t">
+                  <TableHead scope="row" className="h-auto py-1.5 pr-2 font-normal text-muted-foreground">{r.year}</TableHead>
+                  <TableCell className="px-2 py-1.5 text-right tabular-nums">{inrCompact(r.principal)}</TableCell>
+                  <TableCell className="px-2 py-1.5 text-right text-muted-foreground tabular-nums">{inrCompact(r.interest)}</TableCell>
+                  <TableCell className="py-1.5 pl-2 text-right font-medium tabular-nums">
+                    {r.balance >= 1 ? inrCompact(r.balance) : "Repaid"}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          ))}
+        </Table>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 
@@ -869,8 +861,8 @@ export default function CostCard({
         </CardDescription>
       </CardHeader>
       <CardContent className="grid grid-cols-1 gap-8 lg:grid-cols-2">
-        <div className="flex min-w-0 flex-col max-lg:[&_:is(input,button,summary)]:scroll-mb-20">
-          <CostSection title="Property details" expanded summary={`${inrCompact(price)} · ${+unitSize.toFixed(2)} ${AREA_UNIT_INFO[quoteUnit].short}`}>
+        <Accordion multiple defaultValue={["Property details", "Home loan"]} className="min-w-0 max-lg:[&_:is(input,button)]:scroll-mb-20">
+          <CostSection title="Property details" summary={`${inrCompact(price)} · ${+unitSize.toFixed(2)} ${AREA_UNIT_INFO[quoteUnit].short}`}>
             <Control
               label="Property price"
               info="Everything the builder asked for: the agreement value plus any part in cash. GujRERA shows only the agreement value the builder filed."
@@ -899,7 +891,7 @@ export default function CostCard({
             />
             <div className="lg:hidden">{comparison}</div>
           </CostSection>
-          <CostSection title="Home loan" expanded summary={`${inrCompact(plan.homeLoan)} · ${rate}% · ${years} yr`}>
+          <CostSection title="Home loan" summary={`${inrCompact(plan.homeLoan)} · ${rate}% · ${years} yr`}>
             <Segmented label="Plan from" value={planMode} options={PLAN_MODES} onChange={setPlanMode} wide />
             {planMode === "down" ? (
               <Control
@@ -1076,7 +1068,7 @@ export default function CostCard({
             <div><dt className="text-muted-foreground">Upfront</dt><dd className="font-semibold">{inrCompact(upfront)}</dd></div>
             <div><dt className="text-muted-foreground">Total cost</dt><dd className="font-semibold">{inrCompact(total)}</dd></div>
           </dl>
-        </div>
+        </Accordion>
 
         <div className="flex min-w-0 flex-col gap-4 self-start lg:sticky lg:top-4">
           <h3 className="text-sm font-medium lg:hidden">Loan and upfront costs</h3>
@@ -1123,70 +1115,72 @@ export default function CostCard({
             </ul>
           </div>
 
-          <CostSection title="Detailed breakdown" summary={inrCompact(total)}>
-            <div className="flex flex-col gap-2 text-sm">
-              <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <WalletIcon aria-hidden className="size-3.5" />
-                {planMode === "down" ? "Cash needed before possession" : "Where your cash goes"}
-              </p>
-              <dl className="flex flex-col gap-1.5">
-                <Line label="Property value" value={rupees(price)} />
-                {cash > 0 && <Line label="Agreement value" value={rupees(agreement)} />}
-                {planMode === "down" ? (
-                  <>
-                    {cash > 0 && <Line label={`Cash part (${cashPct}%)`} value={rupees(cash)} />}
-                    <Line label={`Down payment (${downLabel})`} value={rupees(downAmount)} />
-                  </>
-                ) : (
-                  <Line label="Towards the price" value={rupees(Math.max(0, plan.towardsPrice))} />
-                )}
-                <Line
-                  label={`Stamp duty (${pct(stampRate)})`}
-                  value={rupees(cost.stampDuty)}
-                  info="Gujarat's tax on the sale deed: 3.5% plus a 40% surcharge on homes. It is charged on the agreement value or the jantri (government rate) value, whichever is higher."
-                />
-                <Line
-                  label={womenOnly ? "Registration (waived)" : `Registration (${pct(GUJARAT_RATES.registration)})`}
-                  value={rupees(cost.registration)}
-                  info="1% to register the deed at the sub-registrar's office. Waived when every buyer on the deed is a woman."
-                />
-                <Line
-                  label={`GST (${pct(cost.gstRate)})`}
-                  value={rupees(cost.gst)}
-                  info="5% on a home still being built, 1% on an affordable one (up to ₹45 lakh and 90 m² carpet), none on a ready home with its occupancy certificate."
-                />
-                <Line label={`Processing fee (${+feePct.toFixed(2)}%)`} value={rupees(plan.fee)} />
-                <Line
-                  label={planMode === "down" ? "Total upfront" : "Available savings"}
-                  value={rupees(planMode === "down" ? plan.ownCash : ownCash)}
-                  strong
-                />
-                {spare > 0 && <Line label="Left over" value={rupees(spare)} />}
-              </dl>
-            </div>
-
-            {borrowed > 0 && (
+          <Accordion>
+            <CostSection title="Detailed breakdown" summary={inrCompact(total)}>
               <div className="flex flex-col gap-2 text-sm">
                 <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <LandmarkIcon aria-hidden className="size-3.5" />
-                  Borrowed
+                  <WalletIcon aria-hidden className="size-3.5" />
+                  {planMode === "down" ? "Cash needed before possession" : "Where your cash goes"}
                 </p>
                 <dl className="flex flex-col gap-1.5">
-                  <Line
-                    label={`Home loan · ${+rate.toFixed(2)}%, ${years} yr`}
-                    value={`${rupees(plan.homeLoan)} · ${rupees(home.emi)}/mo`}
-                  />
-                  {hasOther && (
-                    <Line
-                      label={`Other loan · ${+otherRate.toFixed(2)}%, ${otherYears} yr`}
-                      value={`${rupees(plan.otherLoan)} · ${rupees(other.emi)}/mo`}
-                    />
+                  <Line label="Property value" value={rupees(price)} />
+                  {cash > 0 && <Line label="Agreement value" value={rupees(agreement)} />}
+                  {planMode === "down" ? (
+                    <>
+                      {cash > 0 && <Line label={`Cash part (${cashPct}%)`} value={rupees(cash)} />}
+                      <Line label={`Down payment (${downLabel})`} value={rupees(downAmount)} />
+                    </>
+                  ) : (
+                    <Line label="Towards the price" value={rupees(Math.max(0, plan.towardsPrice))} />
                   )}
-                  <Line label="Total borrowed" value={rupees(borrowed)} strong />
+                  <Line
+                    label={`Stamp duty (${pct(stampRate)})`}
+                    value={rupees(cost.stampDuty)}
+                    info="Gujarat's tax on the sale deed: 3.5% plus a 40% surcharge on homes. It is charged on the agreement value or the jantri (government rate) value, whichever is higher."
+                  />
+                  <Line
+                    label={womenOnly ? "Registration (waived)" : `Registration (${pct(GUJARAT_RATES.registration)})`}
+                    value={rupees(cost.registration)}
+                    info="1% to register the deed at the sub-registrar's office. Waived when every buyer on the deed is a woman."
+                  />
+                  <Line
+                    label={`GST (${pct(cost.gstRate)})`}
+                    value={rupees(cost.gst)}
+                    info="5% on a home still being built, 1% on an affordable one (up to ₹45 lakh and 90 m² carpet), none on a ready home with its occupancy certificate."
+                  />
+                  <Line label={`Processing fee (${+feePct.toFixed(2)}%)`} value={rupees(plan.fee)} />
+                  <Line
+                    label={planMode === "down" ? "Total upfront" : "Available savings"}
+                    value={rupees(planMode === "down" ? plan.ownCash : ownCash)}
+                    strong
+                  />
+                  {spare > 0 && <Line label="Left over" value={rupees(spare)} />}
                 </dl>
               </div>
-            )}
-          </CostSection>
+
+              {borrowed > 0 && (
+                <div className="flex flex-col gap-2 text-sm">
+                  <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <LandmarkIcon aria-hidden className="size-3.5" />
+                    Borrowed
+                  </p>
+                  <dl className="flex flex-col gap-1.5">
+                    <Line
+                      label={`Home loan · ${+rate.toFixed(2)}%, ${years} yr`}
+                      value={`${rupees(plan.homeLoan)} · ${rupees(home.emi)}/mo`}
+                    />
+                    {hasOther && (
+                      <Line
+                        label={`Other loan · ${+otherRate.toFixed(2)}%, ${otherYears} yr`}
+                        value={`${rupees(plan.otherLoan)} · ${rupees(other.emi)}/mo`}
+                      />
+                    )}
+                    <Line label="Total borrowed" value={rupees(borrowed)} strong />
+                  </dl>
+                </div>
+              )}
+            </CostSection>
+          </Accordion>
         </div>
 
         {borrowed > 0 && (

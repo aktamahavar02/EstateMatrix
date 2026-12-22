@@ -1,4 +1,9 @@
 "use client";
+import { ToggleGroup, ToggleGroupItem } from "@niveshghar/ui/components/toggle-group";
+import {
+  createPopoverHandle, Popover, PopoverClose, PopoverContent, PopoverTitle, PopoverTrigger,
+} from "@niveshghar/ui/components/popover";
+import { createTooltipHandle, Tooltip, TooltipContent, TooltipTrigger } from "@niveshghar/ui/components/tooltip";
 import { DetailColumns } from "./detail-columns";
 import dynamic from "next/dynamic";
 import { fetchDetail } from "@niveshghar/api/rera/detail-fetch";
@@ -24,7 +29,7 @@ import {
 } from "@niveshghar/ui/components/select";
 import { Skeleton } from "@niveshghar/ui/components/skeleton";
 import { cn } from "@niveshghar/ui/lib/utils";
-import { CheckIcon, DownloadIcon, FileTextIcon, GlobeIcon, LogInIcon, MailIcon, MapPinIcon, PhoneIcon } from "lucide-react";
+import { CheckIcon, DownloadIcon, FileTextIcon, GlobeIcon, LogInIcon, MailIcon, MapPinIcon, PhoneIcon, XIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, useSyncExternalStore } from "react";
@@ -1337,24 +1342,27 @@ function Compliance({ d }: { d: ProjectDetail }) {
         )}
         {q.length > 0 && (
           <div className="flex flex-col gap-2">
-            <div className="grid grid-cols-6 gap-1">
+            <ToggleGroup aria-label="Quarterly filings" className="grid w-full grid-cols-6 gap-1"
+              value={pickedQuarter ? [pickedQuarter] : []}
+              onValueChange={([name]) => setPickedQuarter(name ?? null)}>
               {q.map((x) => (
-                <button
-                  type="button"
+                <ToggleGroupItem
                   key={x.name}
-                  aria-pressed={pickedQuarter === x.name}
-                  onClick={() => setPickedQuarter(pickedQuarter === x.name ? null : x.name)}
+                  value={x.name}
+                  aria-label={quarterText(x)}
                   title={quarterText(x)}
                   className={cn(
-                    "flex h-7 items-center justify-center text-[10px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:h-10",
+                    "h-7 min-w-0 px-0 text-[10px] hover:opacity-80 max-md:h-10",
                     Q_STYLE[x.status],
+                    x.status === "submitted" && "hover:bg-primary hover:text-primary-foreground aria-pressed:bg-primary",
+                    x.status === "overdue" && "hover:bg-destructive hover:text-white aria-pressed:bg-destructive",
                     pickedQuarter === x.name && "ring-2 ring-ring ring-offset-1 ring-offset-background",
                   )}
                 >
                   {x.name}
-                </button>
+                </ToggleGroupItem>
               ))}
-            </div>
+            </ToggleGroup>
             <p aria-live="polite" className="text-xs text-muted-foreground">
               {(() => {
                 const x = q.find((y) => y.name === pickedQuarter);
@@ -1426,23 +1434,50 @@ const unitText = (u: Unit, unit: AreaUnit) =>
     .filter(Boolean)
     .join(" · ");
 
+function UnitDetails({ item, unit }: { item: Unit; unit: AreaUnit }) {
+  return (
+    <PopoverContent side="top" className="max-w-[calc(100vw-2rem)] gap-3 p-3">
+      <div className="flex items-center justify-between gap-2">
+        <PopoverTitle className="break-words">
+          {item.block && `Block ${item.block} · `}Unit {item.flat}
+        </PopoverTitle>
+        <PopoverClose aria-label="Close unit details" render={<Button variant="ghost" size="icon-sm" />}>
+          <XIcon />
+        </PopoverClose>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge variant={item.booked ? "default" : "outline"}>{item.booked ? "Booked" : "Unbooked"}</Badge>
+        {item.usage}
+      </div>
+      <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1.5 text-right tabular-nums [&_dt]:text-left [&_dt]:text-muted-foreground">
+        <dt>Carpet area</dt><dd>{formatArea(item.carpet, unit)}</dd>
+        {item.extra != null && <><dt>Balcony / terrace</dt><dd>{formatArea(item.extra, unit)}</dd></>}
+        {item.booked && item.agreementDate && <><dt>Agreement date</dt><dd>{fmtDate(item.agreementDate)}</dd></>}
+      </dl>
+    </PopoverContent>
+  );
+}
+
 /** Unit buttons drawn before "Show all": the 90th percentile project has 258 units. */
 const UNITS_SHOWN = 300;
 
 function UnitGrid({ d }: { d: ProjectDetail }) {
   const unit = useAreaUnit();
-  // By block and flat, not by object: a refetch brings new objects for the same units.
-  const [pickedKey, setPickedKey] = useState<string | null>(null);
+  // Thousands of units can share the same two overlays. Resolve keys against the latest filing.
+  const [tooltip] = useState(() => createTooltipHandle<string>());
+  const [popover] = useState(() => createPopoverHandle<string>());
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [allUnits, setAllUnits] = useState(false);
   if (d.units.length === 0) return null;
-  const keyOf = (u: Unit) => `${u.block}-${u.flat}`;
-  const picked = d.units.find((u) => keyOf(u) === pickedKey) ?? null;
+  const keyOf = (u: Unit) => JSON.stringify([u.block, u.flat]);
+  const byKey = new Map<string, Unit>();
   const booked = d.units.filter((u) => u.booked).length;
   // Most projects have under 100 units, but some file thousands (4,798 at most): a few hundred buttons show at
   // first, the rest on request, so a big project's page stays quick.
   const limit = allUnits ? d.units.length : UNITS_SHOWN;
   const byBlock = new Map<string, ProjectDetail["units"]>();
   for (const u of d.units.slice(0, limit)) {
+    byKey.set(keyOf(u), u);
     const list = byBlock.get(u.block);
     if (list) list.push(u);
     else byBlock.set(u.block, [u]);
@@ -1465,22 +1500,26 @@ function UnitGrid({ d }: { d: ProjectDetail }) {
               </h3>
             )}
             <div className="flex flex-wrap gap-1">
-              {units.map((u) => (
-                <button
-                  type="button"
-                  key={keyOf(u)}
-                  aria-pressed={pickedKey === keyOf(u)}
-                  onClick={() => setPickedKey(pickedKey === keyOf(u) ? null : keyOf(u))}
-                  title={unitText(u, unit)}
-                  className={cn(
-                    "flex h-6 min-w-9 items-center justify-center px-1 text-[10px] tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:h-8 max-md:min-w-10",
-                    u.booked ? "bg-primary text-primary-foreground" : "border bg-background text-muted-foreground",
-                    pickedKey === keyOf(u) && "ring-2 ring-ring ring-offset-1 ring-offset-background",
-                  )}
-                >
-                  {u.flat}
-                </button>
-              ))}
+              {units.map((u) => {
+                const key = keyOf(u);
+                return (
+                  <TooltipTrigger
+                    key={key}
+                    handle={tooltip}
+                    payload={key}
+                    delay={250}
+                    render={<PopoverTrigger handle={popover} payload={key} />}
+                    aria-label={unitText(u, unit)}
+                    className={cn(
+                      "flex h-6 min-w-9 items-center justify-center px-1 text-[10px] tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:h-8 max-md:min-w-10",
+                      u.booked ? "bg-primary text-primary-foreground" : "border bg-background text-muted-foreground",
+                      "aria-expanded:ring-2 aria-expanded:ring-ring aria-expanded:ring-offset-1 aria-expanded:ring-offset-background",
+                    )}
+                  >
+                    {u.flat}
+                  </TooltipTrigger>
+                );
+              })}
             </div>
           </div>
         ))}
@@ -1495,9 +1534,18 @@ function UnitGrid({ d }: { d: ProjectDetail }) {
             {allUnits ? `Show first ${UNITS_SHOWN} units` : `Show all ${d.units.length.toLocaleString("en-IN")} units`}
           </Button>
         )}
-        <p aria-live="polite" className="text-xs text-muted-foreground">
-          {picked ? unitText(picked, unit) : "Select a unit for its size and booking."}
-        </p>
+        <Tooltip handle={tooltip} disabled={detailsOpen}>
+          {({ payload }) => {
+            const item = payload && byKey.get(payload);
+            return item ? <TooltipContent>{unitText(item, unit)}</TooltipContent> : null;
+          }}
+        </Tooltip>
+        <Popover handle={popover} onOpenChange={setDetailsOpen}>
+          {({ payload }) => {
+            const item = payload && byKey.get(payload);
+            return item ? <UnitDetails item={item} unit={unit} /> : null;
+          }}
+        </Popover>
         <div className="flex gap-3 text-[11px] text-muted-foreground">
           <span className="flex items-center gap-1">
             <span className="inline-block size-2.5 bg-primary" />

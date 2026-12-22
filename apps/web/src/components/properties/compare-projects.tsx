@@ -1,4 +1,7 @@
 "use client";
+import {
+  Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow,
+} from "@niveshghar/ui/components/table";
 import { PropertyTypeBadges } from "./property-type-badges";
 import { ScrollX } from "@/components/scroll-x";
 import { Badge } from "@niveshghar/ui/components/badge";
@@ -62,16 +65,16 @@ function RefreshDetail({ p }: { p: Property }) {
 
 function Row({ label, cells }: { label: string; cells: React.ReactNode[] }) {
   return (
-    <tr className="border-t align-top">
-      <th scope="row" className="sticky left-0 z-10 w-36 bg-background p-3 text-left max-md:w-24 max-md:min-w-24 max-md:p-2 text-xs font-normal text-muted-foreground">
+    <TableRow className="group/metric align-top">
+      <TableHead scope="row" className="sticky left-0 z-10 w-36 bg-background group-hover/metric:bg-muted group-focus-within/metric:bg-muted p-3 text-left max-md:w-24 max-md:min-w-24 max-md:p-2 text-xs font-normal text-muted-foreground">
         {label}
-      </th>
+      </TableHead>
       {cells.map((cell, i) => (
-        <td key={i} className="min-w-52 p-3 text-sm max-md:min-w-40 max-md:p-2">
+        <TableCell key={i} className="min-w-52 p-3 text-sm max-md:min-w-40 max-md:p-2">
           {cell}
-        </td>
+        </TableCell>
       ))}
-    </tr>
+    </TableRow>
   );
 }
 
@@ -232,14 +235,15 @@ export default function CompareProjects({ ids }: { ids: number[] }) {
           <ScrollX pad="6rem">
             {signedIn && projects.map((b) => b && <RefreshDetail key={b.project.id} p={b.project} />)}
             {/* Figures in every column line up digit for digit. */}
-            <table className="w-full border-collapse tabular-nums">
-              <thead>
-                <tr className="align-top">
-                  <td className="sticky left-0 z-10 w-36 bg-background p-3 max-md:w-24 max-md:min-w-24 max-md:p-2" />
+            <Table scrollable={false} className="border-collapse [&_td]:align-top [&_th]:align-top [&_td]:whitespace-normal [&_th]:whitespace-normal">
+              <TableCaption className="sr-only">Project comparison</TableCaption>
+              <TableHeader>
+                <TableRow className="align-top hover:bg-transparent">
+                  <TableCell className="sticky left-0 z-10 w-36 bg-background p-3 max-md:w-24 max-md:min-w-24 max-md:p-2" />
                   {ids.map((id, i) => {
                     const b = projects[i];
                     return (
-                      <th
+                      <TableHead
                         key={id}
                         scope="col"
                         // Equal columns, so names and photos line up whatever their content.
@@ -280,12 +284,12 @@ export default function CompareProjects({ ids }: { ids: number[] }) {
                             </Button>
                           </div>
                         </div>
-                      </th>
+                      </TableHead>
                     );
                   })}
-                </tr>
-              </thead>
-              <tbody>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {row("Promoter", (b) => b.project.promoter ?? NOT_AVAILABLE)}
                 {row("Property type", (b) => b.project.propertyTypes?.length ? <PropertyTypeBadges project={b.project} /> : NOT_AVAILABLE)}
                 {row("Type", (b) => b.project.projectType ?? NOT_AVAILABLE)}
@@ -386,8 +390,8 @@ export default function CompareProjects({ ids }: { ids: number[] }) {
                 )}
                 {row("Address", (b) => b.project.address ?? NOT_AVAILABLE)}
                 {row("RERA number", (b) => <span className="break-all font-mono text-xs">{b.regNo}</span>)}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </ScrollX>
         )}
 

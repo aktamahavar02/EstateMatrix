@@ -1,9 +1,9 @@
 "use client";
+import { Accordion, AccordionItem, AccordionTrigger, AccordionContent } from "@niveshghar/ui/components/accordion";
 import { PROPERTY_TYPES, PROPERTY_LABELS } from "@niveshghar/api/rera/property-types";
 import { PropertyTypeBeta } from "./property-type-badges";
 import AreaChips from "./area-chips";
 import { AREA_UNITS, type AreaUnit } from "@niveshghar/api/preferences";
-import { ChevronDownIcon } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 import { Button } from "@niveshghar/ui/components/button";
 import { Checkbox } from "@niveshghar/ui/components/checkbox";
@@ -33,18 +33,23 @@ function TypeSection({ title, count, beta, children }: {
   children: ReactNode;
 }) {
   return (
-    <details className="group/type shrink-0">
-      <summary className="flex min-h-9 cursor-pointer list-none items-center gap-2 text-xs font-medium max-md:min-h-11 [&::-webkit-details-marker]:hidden">
-        {title}
+    <AccordionItem value={title} className="shrink-0 border-0">
+      <div className="flex items-center gap-2 [&>h3]:flex-1">
+        <AccordionTrigger className="min-h-9 items-center gap-2 py-1 max-md:min-h-11">
+          <span className="flex items-center gap-2">
+            {title}
+            {count > 0 && <span className="text-muted-foreground">{count} selected</span>}
+          </span>
+        </AccordionTrigger>
         {beta && <PropertyTypeBeta />}
-        {count > 0 && <span className="text-muted-foreground">{count} selected</span>}
-        <ChevronDownIcon aria-hidden className="ml-auto size-4 group-open/type:rotate-180" />
-      </summary>
-      <fieldset className="flex flex-col gap-2 pt-1 max-md:gap-0">
-        <legend className="sr-only">{title}</legend>
-        {children}
-      </fieldset>
-    </details>
+      </div>
+      <AccordionContent>
+        <fieldset className="flex flex-col gap-2 pt-1 max-md:gap-0">
+          <legend className="sr-only">{title}</legend>
+          {children}
+        </fieldset>
+      </AccordionContent>
+    </AccordionItem>
   );
 }
 
@@ -315,48 +320,50 @@ export default function PropertyFilters({
         />
       </div>
 
-      <TypeSection title="Property type" count={filters.propertyTypes.length} beta>
-        <p className="text-xs text-muted-foreground">
-          Based on RERA records and building details. Some types are inferred or missing.
-        </p>
-        {PROPERTY_TYPES.map((type) => (
-          <Label key={type} className="flex items-center gap-2 py-1 text-sm font-normal max-md:min-h-10">
-            <Checkbox
-              checked={filters.propertyTypes.includes(type)}
-              onCheckedChange={(on) => set({
-                propertyTypes: on === true
-                  ? [...filters.propertyTypes, type]
-                  : filters.propertyTypes.filter((t) => t !== type),
-              })}
-            />
-            {PROPERTY_LABELS[type]}
-            <span aria-hidden className="ml-auto text-xs tabular-nums text-muted-foreground">
-              {propertyCounts ? (propertyCounts[type] ?? 0).toLocaleString("en-IN") : "…"}
-            </span>
-          </Label>
-        ))}
-      </TypeSection>
-
-      <TypeSection title="RERA project type" count={filters.types.length}>
-        {TYPE_ORDER.map((type) => (
-          <Label key={type} className="flex items-start gap-2 py-1 text-sm font-normal max-md:min-h-10">
-            <Checkbox
-              className="mt-0.5"
-              checked={filters.types.includes(type)}
-              onCheckedChange={(on) => toggleType(type, on === true)}
-            />
-            <span className="flex min-w-0 flex-col gap-0.5">
-              <span className="flex items-center gap-2">
-                <TypeDot color={colorForKey(type)} />
-                {type}
-                <span className="text-muted-foreground tabular-nums">{(typeCounts.get(type) ?? 0).toLocaleString("en-IN")}</span>
+      <Accordion multiple className="shrink-0 gap-2">
+        <TypeSection title="Property type" count={filters.propertyTypes.length} beta>
+          <p className="text-xs text-muted-foreground">
+            Based on RERA records and building details. Some types are inferred or missing.
+          </p>
+          {PROPERTY_TYPES.map((type) => (
+            <Label key={type} className="flex items-center gap-2 py-1 text-sm font-normal max-md:min-h-10">
+              <Checkbox
+                checked={filters.propertyTypes.includes(type)}
+                onCheckedChange={(on) => set({
+                  propertyTypes: on === true
+                    ? [...filters.propertyTypes, type]
+                    : filters.propertyTypes.filter((t) => t !== type),
+                })}
+              />
+              {PROPERTY_LABELS[type]}
+              <span aria-hidden className="ml-auto text-xs tabular-nums text-muted-foreground">
+                {propertyCounts ? (propertyCounts[type] ?? 0).toLocaleString("en-IN") : "…"}
               </span>
-              {/* What the RERA term means, in plain words. */}
-              <span className="text-xs text-muted-foreground">{TYPE_MEANING[type]}</span>
-            </span>
-          </Label>
-        ))}
-      </TypeSection>
+            </Label>
+          ))}
+        </TypeSection>
+
+        <TypeSection title="RERA project type" count={filters.types.length}>
+          {TYPE_ORDER.map((type) => (
+            <Label key={type} className="flex items-start gap-2 py-1 text-sm font-normal max-md:min-h-10">
+              <Checkbox
+                className="mt-0.5"
+                checked={filters.types.includes(type)}
+                onCheckedChange={(on) => toggleType(type, on === true)}
+              />
+              <span className="flex min-w-0 flex-col gap-0.5">
+                <span className="flex items-center gap-2">
+                  <TypeDot color={colorForKey(type)} />
+                  {type}
+                  <span className="text-muted-foreground tabular-nums">{(typeCounts.get(type) ?? 0).toLocaleString("en-IN")}</span>
+                </span>
+                {/* What the RERA term means, in plain words. */}
+                <span className="text-xs text-muted-foreground">{TYPE_MEANING[type]}</span>
+              </span>
+            </Label>
+          ))}
+        </TypeSection>
+      </Accordion>
 
       <fieldset className="flex flex-col gap-2 max-md:gap-0">
         <legend className="pb-1.5 text-xs font-medium">Status</legend>

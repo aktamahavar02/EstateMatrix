@@ -322,12 +322,11 @@ export default function PropertyMap({
       <GlideToFocus camera={camera} focus={focus} />
       {/*
         Bottom left on a desktop, where the project preview (top right) cannot cover it. On a phone the preview
-        is a bottom sheet, so it stays top right, under Google's map type menu.
+        is a bottom sheet, so it stays top right, below the fullscreen button.
       */}
       <div
         className={cn(
-          // The same edge gap and left line as the place search at the top (top-3 left-12).
-          "absolute bottom-3 left-12 z-[1000] flex flex-col items-start gap-1.5 max-md:top-14 max-md:right-2.5 max-md:bottom-auto max-md:left-auto max-md:items-end",
+          "absolute bottom-3 left-12 z-[1000] flex flex-col items-start gap-1.5 max-md:top-16 max-md:right-2.5 max-md:bottom-auto max-md:left-auto max-md:items-end",
           // Google puts its map type bar in that corner, so sit above it there.
           google && "md:bottom-16",
         )}

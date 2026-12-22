@@ -425,15 +425,27 @@ export default function PropertyExplorer({
           place={place}
           onSelect={select}
         />
-        {browsing && (
-          <PlaceSearch
-            onPick={(next) => {
-              closePreview();
-              setPlace(next);
-            }}
-            onClear={() => setPlace(null)}
-          />
-        )}
+        <div className="pointer-events-none absolute inset-x-3 top-3 z-[1000] flex items-start gap-2">
+          {browsing && (
+            <PlaceSearch
+              onPick={(next) => {
+                closePreview();
+                setPlace(next);
+              }}
+              onClear={() => setPlace(null)}
+            />
+          )}
+          <Button
+            variant="outline"
+            className="pointer-events-auto ml-auto shrink-0 border-input bg-background text-foreground shadow-md hover:bg-muted dark:bg-background dark:hover:bg-muted @max-[32rem]:size-11"
+            aria-label={fullscreen ? "Exit fullscreen map" : "Fullscreen map"}
+            title={fullscreen ? "Exit fullscreen map (Esc)" : "Fullscreen map"}
+            onClick={() => setFullscreen(!fullscreen)}
+          >
+            {fullscreen ? <MinimizeIcon /> : <MaximizeIcon />}
+            <span className="@max-[32rem]:hidden">{fullscreen ? "Exit fullscreen" : "Fullscreen"}</span>
+          </Button>
+        </div>
         {selectedId != null && (
           <PropertyPreview
             key={selectedId}
@@ -447,19 +459,12 @@ export default function PropertyExplorer({
           <div
             role="status"
             aria-live="polite"
-            className="pointer-events-none absolute bottom-10 left-1/2 z-[1000] whitespace-nowrap max-md:top-3 max-md:bottom-auto max-md:left-3 max-md:translate-x-0 flex -translate-x-1/2 items-center gap-2 border bg-background px-3 py-1.5 text-xs shadow-md"
+            className="pointer-events-none absolute bottom-10 left-1/2 z-[1000] whitespace-nowrap max-md:top-16 max-md:bottom-auto max-md:left-3 max-md:translate-x-0 flex -translate-x-1/2 items-center gap-2 border bg-background px-3 py-1.5 text-xs shadow-md"
           >
             <Loader2Icon className="size-3.5 animate-spin" />
             {loading ? "Loading projects…" : "Updating projects…"}
           </div>
         )}
-        <Button variant="outline" size="icon"
-          className="absolute top-14 left-1 z-[1000] bg-background shadow-md max-md:top-3 max-md:left-3"
-          aria-label={fullscreen ? "Exit fullscreen map" : "Fullscreen map"}
-          title={fullscreen ? "Exit fullscreen map (Esc)" : "Fullscreen map"}
-          onClick={() => setFullscreen(!fullscreen)}>
-          {fullscreen ? <MinimizeIcon /> : <MaximizeIcon />}
-        </Button>
         {/* Tab attached to the sidebar's right edge; same surface colors as the sidebar. */}
         {!fullscreen && <Button
           variant="outline"

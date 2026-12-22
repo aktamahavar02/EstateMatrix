@@ -1,4 +1,7 @@
 "use client";
+import {
+  Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow,
+} from "@niveshghar/ui/components/table";
 import { ScrollX } from "@/components/scroll-x";
 import { LoadError } from "@/components/load-error";
 import { Button } from "@niveshghar/ui/components/button";
@@ -62,49 +65,50 @@ export default function DeveloperCompare({ ids }: { ids: number[] }) {
           <LoadError message="Could not load these developers." onRetry={() => void q.refetch()} retrying={q.isFetching} />
         ) : (
           <ScrollX pad="7rem">
-            <table className="w-full border-collapse">
-              <thead>
-                <tr className="align-top">
-                  <td className="sticky left-0 z-10 w-40 bg-background p-3 max-md:w-28 max-md:min-w-28 max-md:p-2" />
+            <Table scrollable={false} className="border-collapse [&_td]:align-top [&_th]:align-top [&_td]:whitespace-normal [&_th]:whitespace-normal">
+              <TableCaption className="sr-only">Developer comparison</TableCaption>
+              <TableHeader>
+                <TableRow className="align-top hover:bg-transparent">
+                  <TableCell className="sticky left-0 z-10 w-40 bg-background p-3 max-md:w-28 max-md:min-w-28 max-md:p-2" />
                   {developers.map((d) => (
-                    <th
+                    <TableHead
                       key={d.id}
                       scope="col"
                       style={{ width: `${100 / developers.length}%` }}
-                      className="min-w-48 snap-start p-3 text-left font-normal max-md:min-w-40 max-md:p-2"
+                      className="min-w-52 snap-start p-3 text-left font-normal max-md:min-w-40 max-md:p-2"
                     >
                       <Link href={`/developers/${d.id}`} className="text-sm font-medium underline-offset-4 hover:underline">
                         {d.name}
                       </Link>
                       {d.type && <p className="text-xs text-muted-foreground">{d.type}</p>}
-                    </th>
+                    </TableHead>
                   ))}
-                </tr>
-              </thead>
-              <tbody>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {rows.map((key, i) => (
-                  <tr key={key} className="border-t align-top">
-                    <th
+                  <TableRow key={key} className="group/metric align-top">
+                    <TableHead
                       scope="row"
-                      className="sticky left-0 z-10 bg-background p-3 text-left text-xs font-normal text-muted-foreground max-md:p-2"
+                      className="sticky left-0 z-10 bg-background group-hover/metric:bg-muted group-focus-within/metric:bg-muted p-3 text-left text-xs font-normal text-muted-foreground max-md:p-2"
                     >
                       {labels[i]!.label}
-                    </th>
+                    </TableHead>
                     {cells.map((byKey, c) => {
                       const cell = byKey.get(key)!;
                       return (
-                        <td key={developers[c]!.id} className="p-3 max-md:p-2">
+                        <TableCell key={developers[c]!.id} className="p-3 max-md:p-2">
                           <span className={cn("text-sm font-semibold tabular-nums", cell.warn && "text-destructive", cell.good && "text-success")}>
                             {cell.value ?? "—"}
                           </span>
                           <p className="text-xs text-muted-foreground">{cell.detail}</p>
-                        </td>
+                        </TableCell>
                       );
                     })}
-                  </tr>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </ScrollX>
         )}
       </div>

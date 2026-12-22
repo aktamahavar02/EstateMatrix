@@ -341,7 +341,7 @@ export default function GoogleMap(props: MapCanvasProps) {
           mapTypeControlOptions: {
             style: narrow ? google.maps.MapTypeControlStyle.DROPDOWN_MENU : google.maps.MapTypeControlStyle.HORIZONTAL_BAR,
             // This menu always opens downward, so at the bottom of the map it would be cut off.
-            position: narrow ? google.maps.ControlPosition.RIGHT_TOP : google.maps.ControlPosition.BOTTOM_LEFT,
+            position: narrow ? google.maps.ControlPosition.LEFT_TOP : google.maps.ControlPosition.BOTTOM_LEFT,
             mapTypeIds: MAP_TYPES,
           },
           zoomControl: !narrow,

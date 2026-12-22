@@ -1,4 +1,6 @@
 "use client";
+import { ToggleGroup, ToggleGroupItem } from "@niveshghar/ui/components/toggle-group";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@niveshghar/ui/components/collapsible";
 import { Badge } from "@niveshghar/ui/components/badge";
 import { Checkbox } from "@niveshghar/ui/components/checkbox";
 import { Label } from "@niveshghar/ui/components/label";
@@ -228,13 +230,14 @@ function readOpen() {
  */
 export function MapLayersPanel({ layers, className }: { layers: ReturnType<typeof useMapLayers>; className?: string }) {
   const { on, toggle, loading, failed, retry, price, google } = layers;
-  const shown = LAYERS.filter((l) => !(google && l.key === "outlines"));
+  const shown = LAYERS.filter(
+    ({ key }) => key !== "brts" && key !== "metroBuilding" && !(google && key === "outlines"),
+  );
   // The badge counts what the visitor can see switched on here.
   const count = shown.filter((l) => on.has(l.key)).length;
   const short = AREA_UNIT_INFO[price.unit].short;
   const [open, setOpen] = useState(readOpen);
-  const flip = () => {
-    const next = !open;
+  const changeOpen = (next: boolean) => {
     setOpen(next);
     try {
       localStorage.setItem(OPEN_KEY, next ? "1" : "0");
@@ -246,15 +249,11 @@ export function MapLayersPanel({ layers, className }: { layers: ReturnType<typeo
   return (
     // Docked at the bottom on a desktop, so the list opens upward and the header stays where it was clicked.
     // On a phone it is docked at the top and opens downward.
-    <section
+    <Collapsible open={open} onOpenChange={changeOpen} render={<section />}
       aria-label="Map layers"
       className={cn("flex w-60 flex-col-reverse border bg-background text-xs shadow-md max-md:flex-col", className)}
     >
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-controls="map-layers-list"
-        onClick={flip}
+      <CollapsibleTrigger
         className="flex min-h-9 w-full items-center gap-2 px-2.5 text-left font-medium outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
       >
         <LayersIcon aria-hidden className="size-4" />
@@ -265,9 +264,8 @@ export function MapLayersPanel({ layers, className }: { layers: ReturnType<typeo
           </Badge>
         )}
         <ChevronDownIcon aria-hidden className={cn("size-4 transition-transform duration-200", open && "rotate-180")} />
-      </button>
-      {open && (
-        <div id="map-layers-list" className="flex max-h-[60vh] flex-col overflow-y-auto border-b max-md:border-t max-md:border-b-0">
+      </CollapsibleTrigger>
+      <CollapsibleContent className="max-h-[60vh] overflow-y-auto border-b max-md:border-t max-md:border-b-0">
           {GROUPS.filter((g) => shown.some((l) => l.group === g.key)).map((g) => (
             <div key={g.key} role="group" aria-labelledby={`map-layers-${g.key}`} className="flex flex-col px-2.5 pt-2.5 pb-1.5">
               <p id={`map-layers-${g.key}`} className="pb-1 text-muted-foreground">
@@ -293,9 +291,8 @@ export function MapLayersPanel({ layers, className }: { layers: ReturnType<typeo
               OpenStreetMap contributors
             </a>
           </p>
-        </div>
-      )}
-    </section>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 
@@ -303,38 +300,15 @@ export function MapLayersPanel({ layers, className }: { layers: ReturnType<typeo
 function PriceKey({ price, short }: { price: ReturnType<typeof useMapLayers>["price"]; short: string }) {
   return (
     <div className="flex flex-col gap-2 pt-1 pb-1.5 pl-6">
-      {/* A radio group: one tab stop, arrow keys move between the choices. */}
-      <div
-        role="radiogroup"
-        aria-label="Show prices as"
-        className="flex border"
-        onKeyDown={(e) => {
-          const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
-          if (!step) return;
-          e.preventDefault();
-          const at = PRICE_MODES.findIndex((m) => m.value === price.mode);
-          const next = (at + step + PRICE_MODES.length) % PRICE_MODES.length;
-          price.setMode(PRICE_MODES[next]!.value);
-          (e.currentTarget.children[next] as HTMLElement | undefined)?.focus();
-        }}
-      >
+      <ToggleGroup<PriceMode> aria-label="Show prices as" spacing={0} className="w-full border"
+        value={[price.mode]} onValueChange={([mode]) => { if (mode) price.setMode(mode); }}>
         {PRICE_MODES.map((m) => (
-          <button
-            key={m.value}
-            type="button"
-            role="radio"
-            aria-checked={price.mode === m.value}
-            tabIndex={price.mode === m.value ? 0 : -1}
-            onClick={() => price.setMode(m.value)}
-            className={cn(
-              "h-7 flex-1 outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              price.mode === m.value ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted",
-            )}
-          >
+          <ToggleGroupItem key={m.value} value={m.value}
+            className="h-7 flex-1 text-muted-foreground aria-pressed:bg-primary aria-pressed:text-primary-foreground max-md:h-10">
             {m.label}
-          </button>
+          </ToggleGroupItem>
         ))}
-      </div>
+      </ToggleGroup>
       {price.zoomedIn ? (
         <p className="text-[10px] text-muted-foreground">Zoom out to see area prices. Up close, each project shows its own.</p>
       ) : price.scale ? (

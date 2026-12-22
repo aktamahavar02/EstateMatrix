@@ -73,7 +73,7 @@ export default function PlaceSearch({ onPick, onClear }: { onPick: (place: Place
   };
 
   return (
-    <div className="absolute top-3 left-12 z-[1000] flex w-[calc(18rem+2.25rem)] max-w-[calc(100%-3.75rem)] items-start gap-1 max-md:hidden">
+    <div className="pointer-events-auto flex w-[calc(18rem+2.25rem)] min-w-0 items-start gap-1 max-md:hidden">
       <div className="min-w-0 flex-1 shadow-md">
         <Combobox items={items} filter={null} autoHighlight
           inputValue={text} open={open && query.length >= MIN_LENGTH}

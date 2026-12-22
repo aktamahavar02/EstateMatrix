@@ -1,3 +1,5 @@
+import { Badge } from "@niveshghar/ui/components/badge";
+import { Button } from "@niveshghar/ui/components/button";
 import { PROPERTY_LABELS } from "@niveshghar/api/rera/property-types";
 import { XIcon } from "lucide-react";
 import { AREA_UNIT_INFO, inrCompact } from "./constants";
@@ -24,13 +26,15 @@ export function ActiveFilters({ filters: f, change, clear }: {
     <div role="group" aria-label="Active filters" className="flex min-w-0 items-center gap-1.5 bg-background py-1 text-xs">
       <div className="flex min-w-0 gap-1.5 overflow-x-auto">
         {chips.map(([label, patch]) => (
-          <button key={JSON.stringify(patch)} className="flex shrink-0 items-center gap-1 rounded-full border bg-muted/50 px-2.5 py-1.5 hover:bg-muted max-md:min-h-9"
+          <Badge key={JSON.stringify(patch)} variant="outline"
+            render={<Button variant="ghost" size="sm" type="button" />}
+            className="h-7 rounded-full bg-muted/50 px-2.5 max-md:h-9"
             aria-label={`Remove ${label}`} onClick={() => change({ ...f, ...patch })}>
-            {label}<XIcon className="size-3" />
-          </button>
+            {label}<XIcon aria-hidden />
+          </Badge>
         ))}
       </div>
-      <button onClick={clear} className="shrink-0 p-1.5 font-medium underline underline-offset-4">Clear all</button>
+      <Button type="button" variant="link" size="sm" onClick={clear} className="shrink-0 px-1.5 underline max-md:h-9">Clear all</Button>
     </div>
   );
 }

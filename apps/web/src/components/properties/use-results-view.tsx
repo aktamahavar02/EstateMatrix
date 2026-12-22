@@ -1,5 +1,5 @@
 "use client";
-import { Button } from "@niveshghar/ui/components/button";
+import { ToggleGroup, ToggleGroupItem } from "@niveshghar/ui/components/toggle-group";
 import { LayoutGridIcon, ListIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -24,22 +24,21 @@ export function useResultsView({ mapToolbar = false } = {}) {
     }
   };
   const toggle = (
-    <div className="flex shrink-0 border" role="group" aria-label="Show results as">
+    <ToggleGroup<"list" | "grid"> aria-label="Show results as" spacing={0}
+      value={[view]} onValueChange={([next]) => { if (next) pickView(next); }}
+      className="shrink-0 border">
       {(["list", "grid"] as const).map((v) => (
-        <Button
+        <ToggleGroupItem
           key={v}
-          variant={view === v ? "secondary" : "ghost"}
-          size="icon"
-          className={mapToolbar ? "h-[30px] w-8 rounded-none max-md:size-10" : "size-9 rounded-none"}
+          value={v}
+          className={mapToolbar ? "h-[30px] w-8 max-md:size-10" : "size-9"}
           aria-label={v === "list" ? "List" : "Grid with pictures"}
           title={v === "list" ? "List" : "Grid with pictures"}
-          aria-pressed={view === v}
-          onClick={() => pickView(v)}
         >
           {v === "list" ? <ListIcon /> : <LayoutGridIcon />}
-        </Button>
+        </ToggleGroupItem>
       ))}
-    </div>
+    </ToggleGroup>
   );
   return { view, toggle };
 }

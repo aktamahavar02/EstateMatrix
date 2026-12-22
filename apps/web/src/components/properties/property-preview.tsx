@@ -104,7 +104,7 @@ export default function PropertyPreview({ id, onClose, mobile = false, takeFocus
       aria-label="Project preview"
       className={mobile
         ? "min-h-0 flex-1 overflow-y-auto overscroll-contain shadow-none outline-none"
-        : "absolute top-3 right-3 z-[1000] max-h-[calc(100%-7rem)] w-80 max-w-[calc(100%-1.5rem)] overflow-y-auto overscroll-contain shadow-lg outline-none @max-[1100px]:top-14"}>
+        : "absolute top-16 right-3 z-[1000] max-h-[calc(100%-7rem)] w-80 max-w-[calc(100%-1.5rem)] overflow-y-auto overscroll-contain shadow-lg outline-none"}>
       {q.isPending ? (
         <>
           <CardHeader>

@@ -1,3 +1,6 @@
+import {
+  Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow,
+} from "@niveshghar/ui/components/table";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@niveshghar/ui/components/card";
 
 import { LandmarkIcon } from "lucide-react";
@@ -32,30 +35,31 @@ function LoanLimits() {
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4 text-sm">
-        <table className="w-full max-w-xl text-left">
-          <thead className="text-xs text-muted-foreground">
-            <tr className="border-b">
-              <th scope="col" className="py-2 pr-4 font-normal">
+        <Table className="max-w-xl [&_th]:whitespace-normal">
+          <TableCaption className="sr-only">Home loan limits by agreement value</TableCaption>
+          <TableHeader className="text-xs text-muted-foreground">
+            <TableRow className="border-b">
+              <TableHead scope="col" className="py-2 pr-4 font-normal">
                 Agreement value
-              </th>
-              <th scope="col" className="py-2 pr-4 font-normal">
+              </TableHead>
+              <TableHead scope="col" className="py-2 pr-4 text-right font-normal">
                 Bank lends at most
-              </th>
-              <th scope="col" className="py-2 font-normal">
+              </TableHead>
+              <TableHead scope="col" className="py-2 text-right font-normal">
                 You pay at least
-              </th>
-            </tr>
-          </thead>
-          <tbody className="tabular-nums">
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody className="tabular-nums">
             {LOAN_LIMITS.map((r) => (
-              <tr key={r.value} className="border-b last:border-b-0">
-                <td className="py-2 pr-4">{r.value}</td>
-                <td className="py-2 pr-4">{r.lend}</td>
-                <td className="py-2 font-medium">{r.down}</td>
-              </tr>
+              <TableRow key={r.value} className="border-b last:border-b-0">
+                <TableHead scope="row" className="py-2 pr-4 font-normal">{r.value}</TableHead>
+                <TableCell className="py-2 pr-4 text-right">{r.lend}</TableCell>
+                <TableCell className="py-2 text-right font-medium">{r.down}</TableCell>
+              </TableRow>
             ))}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table>
         <div className="flex max-w-3xl flex-col gap-2 text-muted-foreground">
           <p>
             Set a down payment below the minimum and the calculator shows how much more you need to find. For example,
