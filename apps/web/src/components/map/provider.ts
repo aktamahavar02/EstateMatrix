@@ -2,20 +2,26 @@
 import { env } from "@niveshghar/env/web";
 import { useSyncExternalStore } from "react";
 
-export type MapProvider = "google" | "osm";
+export type MapProvider = "google" | "osm" | "gujarat";
+
+export const GUJARAT_MAP_URL = env.NEXT_PUBLIC_GUJARAT_MAP_URL;
 
 /** Whether a Google map can be shown here at all: a key exists and Google is not switched off. */
 export const GOOGLE_AVAILABLE = !!env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY && env.NEXT_PUBLIC_MAP_PROVIDER !== "leaflet";
 
 const KEY = "niveshghar:map-provider";
-/** OpenStreetMap unless the visitor picks Google: it is free, while Google bills every map it draws. */
+/** The Gujarat pilot and Google Maps are opt-in. */
 const DEFAULT: MapProvider = "osm";
+let sessionChoice: MapProvider | undefined;
 const listeners = new Set<() => void>();
 
 function read(): MapProvider {
-  if (!GOOGLE_AVAILABLE) return "osm";
+  if (sessionChoice) return sessionChoice;
   try {
-    return localStorage.getItem(KEY) === "google" ? "google" : "osm";
+    const selected = localStorage.getItem(KEY);
+    if (selected === "gujarat" && GUJARAT_MAP_URL) return "gujarat";
+    if (selected === "google" && GOOGLE_AVAILABLE) return "google";
+    return DEFAULT;
   } catch {
     return DEFAULT;
   }
@@ -34,10 +40,7 @@ function subscribe(listener: () => void) {
   };
 }
 
-/**
- * The map the visitor picked on their profile: OpenStreetMap (the default) or Google, when a key exists. Kept
- * on this device, not the account, so it needs no database change and works before login.
- */
+/** Shared by the profile and map layer controls, including before login. */
 export function useMapProvider(): MapProvider {
   return useSyncExternalStore(subscribe, read, () => DEFAULT);
 }
@@ -45,8 +48,9 @@ export function useMapProvider(): MapProvider {
 export function setMapProvider(provider: MapProvider) {
   try {
     localStorage.setItem(KEY, provider);
+    sessionChoice = undefined;
   } catch {
-    // Private windows can refuse storage; the choice then lasts until the page is reloaded.
+    sessionChoice = provider;
   }
   for (const l of listeners) l();
 }

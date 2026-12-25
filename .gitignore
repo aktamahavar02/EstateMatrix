@@ -62,3 +62,6 @@ data/gujrera/raw
 
 # Raw GujRERA API responses saved by the fetch scripts
 data/
+
+# Locally prepared Gujarat vector tiles, glyphs and sprites
+/apps/web/public/gujarat-map/

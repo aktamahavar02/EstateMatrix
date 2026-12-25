@@ -2,12 +2,16 @@
 import "leaflet/dist/leaflet.css";
 
 import L from "leaflet";
-import { useEffect, useRef } from "react";
+import { useTheme } from "next-themes";
+import { toast } from "sonner";
+import { GUJARAT_MAP_URL, setMapProvider } from "./provider";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import {
   CircleMarker,
   ImageOverlay,
   MapContainer,
   Marker,
+  Pane,
   Polygon,
   Polyline,
   TileLayer,
@@ -17,6 +21,8 @@ import {
   ZoomControl,
 } from "react-leaflet";
 
+import { constrainGujarat, gujaratBounds, gujaratMask, keepCenterInGujarat } from "./gujarat-bounds";
+import { arrangeLabels } from "./map-labels";
 import { clusterLabel } from "./geo";
 import type { MapCamera, MapCanvasProps, MapMarker, SettledView } from "./types";
 import { MY_LOCATION_COLOR } from "./types";
@@ -62,11 +68,14 @@ function Bridge({ latest }: { latest: React.RefObject<MapCanvasProps> }) {
   const map = useMap();
   useMapEvents({
     moveend: () => {
+      keepCenterInGujarat(map);
       latest.current.onViewChange?.(settled(map));
       latest.current.onMoved?.(settled(map));
     },
   });
-  useEffect(() => {
+  useLayoutEffect(() => {
+    constrainGujarat(map);
+    keepCenterInGujarat(map);
     const camera: MapCamera = {
       getView: () => {
         const c = map.getCenter();
@@ -78,16 +87,44 @@ function Bridge({ latest }: { latest: React.RefObject<MapCanvasProps> }) {
       },
       getMaxZoom: () => map.getMaxZoom(),
       setView: (center, zoom) => map.setView(center, zoom, { animate: false }),
-      flyTo: (center, zoom, duration) => map.flyTo(center, zoom, { duration }),
+      flyTo: (center, zoom, duration) => map.flyTo(gujaratBounds.contains(center) ? center : gujaratBounds.getCenter(), Math.max(zoom, map.getMinZoom()), { duration }),
     };
     latest.current.onReady?.(camera);
     latest.current.onViewChange?.(settled(map));
 
     // Leaflet only reacts to window resizes, so tell it when the sidebar changes the container size.
-    const ro = new ResizeObserver(() => map.invalidateSize());
+    let frame = 0;
+    const ro = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        map.invalidateSize({ animate: false, debounceMoveend: true });
+        constrainGujarat(map);
+      });
+    });
     ro.observe(map.getContainer());
-    return () => ro.disconnect();
+    return () => {
+      cancelAnimationFrame(frame);
+      ro.disconnect();
+    };
   }, [map, latest]);
+  return null;
+}
+
+function LabelLayout({ markers }: { markers: MapMarker[] }) {
+  const map = useMap();
+  useEffect(() => {
+    let frame = 0;
+    const update = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => arrangeLabels(map));
+    };
+    update();
+    map.on("moveend resize", update);
+    return () => {
+      map.off("moveend resize", update);
+      cancelAnimationFrame(frame);
+    };
+  }, [map, markers]);
   return null;
 }
 
@@ -174,7 +211,33 @@ function Spot({ m, latest }: { m: MapMarker; latest: React.RefObject<MapCanvasPr
   }
 }
 
-export default function LeafletMap(props: MapCanvasProps) {
+function GujaratLayer() {
+  const map = useMap();
+  const { resolvedTheme } = useTheme();
+  useEffect(() => {
+    if (!GUJARAT_MAP_URL) return;
+    const root = GUJARAT_MAP_URL;
+    let active = true;
+    let detach: (() => void) | undefined;
+    const fallback = () => {
+      if (!active) return;
+      active = false;
+      toast.error("Gujarat map unavailable. Switched to OpenStreetMap.");
+      setMapProvider("osm");
+    };
+    import("./gujarat-layer").then(({ attachGujaratLayer }) => {
+      if (active) detach = attachGujaratLayer(map, root, resolvedTheme === "dark", fallback);
+    }).catch(fallback);
+    return () => { active = false; detach?.(); };
+  }, [map, resolvedTheme]);
+  return null;
+}
+
+export default function LeafletMap(props: MapCanvasProps & { vector?: boolean }) {
+  const { resolvedTheme } = useTheme();
+  // The shared canvas only extends 10% beyond the viewport. A one-level
+  // zoom-out around an edge needs a full extra viewport on that side.
+  const maskRenderer = useMemo(() => L.svg({ padding: 1.1, pane: "state-mask" }), []);
   const { start, markers, outlines = [], lines = [], areas = [], overlay, scrollZoom = true } = props;
   // Handlers change every render, but the map's own listeners are set once.
   const latest = useRef(props);
@@ -186,21 +249,33 @@ export default function LeafletMap(props: MapCanvasProps) {
     <MapContainer
       center={[start.center.lat, start.center.lng]}
       zoom={start.zoom}
+      minZoom={7}
+      maxBounds={gujaratBounds}
+      maxBoundsViscosity={1}
+      bounceAtZoomLimits={false}
+      zoomAnimationThreshold={1}
       maxZoom={MAX_ZOOM}
       preferCanvas
       zoomControl={false}
       scrollWheelZoom={scrollZoom}
       // On a touch screen, a one-finger drag over a map inside a page must scroll the page.
       dragging={scrollZoom || !window.matchMedia("(pointer: coarse)").matches}
+      style={{ background: resolvedTheme === "dark" ? "#191e26" : "#f1eee9" }}
       className="h-full w-full"
     >
-      <TileLayer
+      {props.vector ? <GujaratLayer /> : <TileLayer
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
         url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
         maxZoom={MAX_ZOOM}
-      />
+      />}
       <ZoomControl position="bottomright" />
       <Bridge latest={latest} />
+      <Pane name="state-mask" style={{ zIndex: 450, pointerEvents: "none" }}>
+        <Polygon renderer={maskRenderer} positions={gujaratMask} interactive={false} pathOptions={{
+          fillRule: "evenodd", fillColor: resolvedTheme === "dark" ? "#191e26" : "#e8edf1", fillOpacity: 1,
+          color: "#9887a8", weight: 1,
+        }} />
+      </Pane>
       {areas.map((a) => (
         <Polygon
           key={a.id}
@@ -254,6 +329,7 @@ export default function LeafletMap(props: MapCanvasProps) {
       {markers.map((m) => (
         <Spot key={`${m.kind}-${m.id}`} m={m} latest={latest} />
       ))}
+      <LabelLayout markers={markers} />
     </MapContainer>
   );
 }

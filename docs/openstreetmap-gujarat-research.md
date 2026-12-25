@@ -124,3 +124,39 @@ Used [OSM Gujarat relation 1949080](https://www.openstreetmap.org/relation/19490
 | Vector tiles z0–15 | 148,040,548 | 148.04 |
 
 The z0–15 archive passed pmtiles verify and addresses 200,762 tiles. SHA-256 is `c87fde2b649b99983097469d1480fdc2f1f6ad1da1ae47811bbfbc8073a28b77`. Use this version for a pilot. Keep the PBF offline. Two full map versions occupy 296.08 MB before fonts, sprites and styles. Hosting request counts and display quality remain untested.
+
+## Running the web pilot
+
+The standard OpenStreetMap raster provider stays the default. In development, Next.js checks for apps/web/public/gujarat-map/gujarat.pmtiles on startup. Choose **Layers → Base map → Gujarat Beta** on Search or Saved, or use the Map preference on Profile. The selection is stored on this device. Light and dark styles follow the app theme. Leaflet continues to own project overlays, markers and interactions. MapLibre draws the vector background.
+
+Run from the repository root with the [PMTiles CLI](https://docs.protomaps.com/pmtiles/cli), Bash, curl, tar and sha256sum available. Use either preparation command.
+
+```sh
+bash scripts/prepare-gujarat-map.sh /path/to/gujarat.pmtiles
+PROTOMAPS_BUILD=20261222 bash scripts/prepare-gujarat-map.sh /path/to/gujarat-boundary.geojson
+```
+
+The second option needs an available [daily build](https://maps.protomaps.com/builds) compatible with the style. Replace the example date when it expires. Keep the GeoJSON polygon in longitude/latitude order. The script verifies the archive and downloads a pinned [Protomaps assets](https://github.com/protomaps/basemaps-assets) snapshot with font licensing information. Keep the [sprite licence](https://github.com/tangrams/icons/blob/master/LICENSE.md) with redistributed assets.
+
+After starting the dev server, run the check below. It checks byte ranges, metadata, city tiles, fonts and sprites. Visual rendering and interactions need separate browser checks.
+
+Before running the full check, build the additional layers from the repository root with uv, Tippecanoe and the PMTiles CLI on PATH.
+
+```sh
+bash scripts/build-gujarat-details.sh /path/to/gujarat.osm.pbf /path/to/gujarat-boundary.geojson
+bash scripts/build-gujarat-streets.sh /path/to/gujarat.osm.pbf /path/to/gujarat-boundary.geojson
+```
+
+The local build uses the 21 December 2026 Geofabrik Western Zone OpenStreetMap extract clipped to Gujarat with complete ways and a GeoJSON polygon from OSM relation 1949080. Keep OpenStreetMap attribution and ODbL licensing with redistributed data.
+
+Publish `details.pmtiles` and the optional city overview `streets.pmtiles` beside `gujarat.pmtiles` in the same versioned directory. The base and details occupy 189.91 MB before fonts and sprites. The base map can load independently if the extra archive is absent. The full check expects both files.
+
+The detail archive contains 36,971 points of interest, 4,042 place labels, 340 boundaries and 337 boundary labels. It also includes 73,599 paths and power lines and 236,570 towers and poles. The 5,257 hospital records count mapped features, which can include multiple records for a facility. Selected tags such as opening hours, addresses and charging sockets depend on mapper coverage. Charging data describes equipment and does not indicate live availability.
+
+Run the map check with the local server running.
+
+```sh
+node apps/web/scripts/check-gujarat-map.mjs
+```
+
+For production, upload the prepared directory contents to a public, versioned storage prefix with Range and CORS enabled. Set NEXT_PUBLIC_GUJARAT_MAP_URL to that directory URL before building the web app. Do not include a query string, credentials or the archive filename. Check the deployed asset URL with the same script and a URL argument. Leave the variable unset to disable the pilot. Local files are excluded from Git and Vercel CLI uploads. Never upload the raw PBF, secrets or project data to this bucket.

@@ -13,7 +13,7 @@ import { useEffect } from "react";
 import { toast } from "sonner";
 import z from "zod";
 
-import { GOOGLE_AVAILABLE, type MapProvider, setMapProvider, useMapProvider } from "@/components/map/provider";
+import { GOOGLE_AVAILABLE, GUJARAT_MAP_URL, type MapProvider, setMapProvider, useMapProvider } from "@/components/map/provider";
 import { authClient } from "@/lib/auth-client";
 import { loginHref } from "@/lib/login-redirect";
 import { queryClient, trpc } from "@/utils/trpc";
@@ -159,6 +159,7 @@ function PreferencesCard() {
 
 const MAP_OPTIONS: { value: MapProvider; label: string; note: string }[] = [
   { value: "osm", label: "OpenStreetMap", note: "Open, community-made map" },
+  { value: "gujarat", label: "Gujarat · Beta", note: "Vector map in your light or dark theme" },
   { value: "google", label: "Google Maps", note: "Satellite view and Google's metro lines" },
 ];
 
@@ -169,7 +170,7 @@ function MapCard() {
     <Card>
       <CardHeader>
         <CardTitle className="text-base">Map</CardTitle>
-        <CardDescription>The map used on the Map page. Saved on this device.</CardDescription>
+        <CardDescription>The map used on Search and Saved. Saved on this device.</CardDescription>
       </CardHeader>
       <CardContent>
         <RadioGroup
@@ -181,7 +182,7 @@ function MapCard() {
           aria-label="Map"
           className="gap-3"
         >
-          {MAP_OPTIONS.map((o) => (
+          {MAP_OPTIONS.filter((o) => o.value === "osm" || (o.value === "gujarat" ? GUJARAT_MAP_URL : GOOGLE_AVAILABLE)).map((o) => (
             <Label key={o.value} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm font-normal max-md:min-h-10">
               <RadioGroupItem value={o.value} />
               {o.label}
@@ -208,7 +209,7 @@ export default function ProfileForm() {
         <>
           <NameForm user={session.user} />
           <PreferencesCard />
-          {GOOGLE_AVAILABLE && <MapCard />}
+          {(GOOGLE_AVAILABLE || GUJARAT_MAP_URL) && <MapCard />}
         </>
       ) : (
         <Skeleton className="h-64 w-full" />

@@ -14,7 +14,7 @@ import { useEffect, useState } from "react";
 
 import { LoadError } from "@/components/load-error";
 import { replaceParams } from "@/lib/url-params";
-import { useMapProvider } from "@/components/map/provider";
+import { GUJARAT_MAP_URL, setMapProvider, useMapProvider } from "@/components/map/provider";
 import type { Bounds, MapArea, MapLine, MapMarker } from "@/components/map/types";
 
 import { PRICE_GRADIENT, PRICE_MODES, type PriceMode, usePriceLayer } from "./price-layer";
@@ -230,6 +230,7 @@ function readOpen() {
  */
 export function MapLayersPanel({ layers, className }: { layers: ReturnType<typeof useMapLayers>; className?: string }) {
   const { on, toggle, loading, failed, retry, price, google } = layers;
+  const provider = useMapProvider();
   const shown = LAYERS.filter(
     ({ key }) => key !== "brts" && key !== "metroBuilding" && !(google && key === "outlines"),
   );
@@ -266,6 +267,17 @@ export function MapLayersPanel({ layers, className }: { layers: ReturnType<typeo
         <ChevronDownIcon aria-hidden className={cn("size-4 transition-transform duration-200", open && "rotate-180")} />
       </CollapsibleTrigger>
       <CollapsibleContent className="max-h-[60vh] overflow-y-auto border-b max-md:border-t max-md:border-b-0">
+          {GUJARAT_MAP_URL && !google && (
+            <div className="border-b p-2.5">
+              <p className="mb-1.5 text-muted-foreground">Base map</p>
+              <ToggleGroup<"osm" | "gujarat"> aria-label="Base map" spacing={0} variant="outline"
+                className="w-full" value={[provider === "gujarat" ? "gujarat" : "osm"]}
+                onValueChange={([next]) => { if (next) setMapProvider(next); }}>
+                <ToggleGroupItem className="flex-1" value="osm">Standard</ToggleGroupItem>
+                <ToggleGroupItem className="flex-1" value="gujarat">Gujarat <Badge variant="secondary">Beta</Badge></ToggleGroupItem>
+              </ToggleGroup>
+            </div>
+          )}
           {GROUPS.filter((g) => shown.some((l) => l.group === g.key)).map((g) => (
             <div key={g.key} role="group" aria-labelledby={`map-layers-${g.key}`} className="flex flex-col px-2.5 pt-2.5 pb-1.5">
               <p id={`map-layers-${g.key}`} className="pb-1 text-muted-foreground">

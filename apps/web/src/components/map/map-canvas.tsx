@@ -18,7 +18,10 @@ const LeafletMapView = dynamic(() => import("./leaflet-map"), { ssr: false, load
  * map created, whatever happens on it after).
  */
 export default function MapCanvas({ provider, ...props }: MapCanvasProps & { provider?: "leaflet" }) {
-  // Google when there is a key and the visitor has not picked OpenStreetMap on their profile.
-  const google = useMapProvider() === "google";
-  return google && provider !== "leaflet" ? <GoogleMapView {...props} /> : <LeafletMapView {...props} />;
+  // A project satellite request explicitly opts in to the Google layer.
+  const selected = useMapProvider();
+  if (provider !== "leaflet" && (selected === "google" || props.mapType != null)) {
+    return <GoogleMapView {...props} />;
+  }
+  return <LeafletMapView {...props} vector={selected === "gujarat"} />;
 }

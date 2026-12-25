@@ -9,3 +9,5 @@
 local.db
 local.db-*
 .alchemy/
+
+apps/web/public/gujarat-map/
