@@ -349,8 +349,8 @@ type Scope = { where: SQL; rank: SQL | null; closeMatch: boolean };
 async function resolveScope(
   input: Pick<SearchInput, "bbox" | "query">,
 ): Promise<Scope> {
-  const tokens = searchTokens(input.query ?? "");
-  if (!input.query?.trim()) {
+  const query = input.query?.trim();
+  if (!query) {
     const b = input.bbox;
     return {
       where: b ? bboxWhere(b) : sql`true`,
@@ -358,6 +358,16 @@ async function resolveScope(
       closeMatch: false,
     };
   }
+  // Full GujRERA IDs can exceed the eight-word limit. Never suggest a different registration.
+  const registration = query.toLowerCase().replace(/[\s/]+/g, "");
+  if (/^prgj.+\d{12}$/.test(registration)) {
+    return {
+      where: sql`regexp_replace(lower(p.reg_no), '[[:space:]/]+', '', 'g') = ${registration}`,
+      rank: null,
+      closeMatch: false,
+    };
+  }
+  const tokens = searchTokens(query);
   // One letter would match nearly every project: the screen asks for more instead.
   if ([...tokens.join("")].length < 2)
     return { where: sql`false`, rank: null, closeMatch: false };
