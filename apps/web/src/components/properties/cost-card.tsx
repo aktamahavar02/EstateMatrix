@@ -1088,19 +1088,26 @@ export default function CostCard({
         <div className="flex min-w-0 flex-col gap-4 self-start lg:sticky lg:top-4">
           <h3 className="text-sm font-medium lg:hidden">Loan and upfront costs</h3>
           <dl className="grid gap-2 text-sm" aria-live="polite">
-            <Headline
-              label="Monthly EMI"
-              info="Equated monthly instalment: the same amount every month. It covers interest first, and more of it goes to the loan itself as the years pass; open Year-by-year EMIs below to see the split."
-              value={borrowed > 0 ? rupees(emiTotal) : "No loan"}
-              note={
-                borrowed <= 0
-                  ? "Paying the full price upfront"
-                  : hasOther
-                    ? `${rupees(home.emi)} home loan + ${rupees(other.emi)} additional loan`
-                    : `${home.months} months on a ${inrCompact(plan.homeLoan)} loan`
-              }
-            />
-            <Line label="Cash needed upfront" value={rupees(upfront)} />
+            <div className="grid grid-cols-2 gap-x-6 gap-y-3">
+              <Headline
+                label="Monthly EMI"
+                info="Equated monthly instalment: the same amount every month. It covers interest first, and more of it goes to the loan itself as the years pass; open Year-by-year EMIs below to see the split."
+                value={borrowed > 0 ? rupees(emiTotal) : "No loan"}
+                note={
+                  borrowed <= 0
+                    ? "Paying the full price upfront"
+                    : hasOther
+                      ? `${rupees(home.emi)} home loan + ${rupees(other.emi)} additional loan`
+                      : `${home.months} months on a ${inrCompact(plan.homeLoan)} loan`
+                }
+              />
+              <Headline
+                label="Cash needed upfront"
+                info="Cash to bring to the purchase: your share of the price that is not borrowed, plus taxes, registration and loan processing fees."
+                value={rupees(upfront)}
+                note="Your contribution and purchase fees"
+              />
+            </div>
             <Line label="Total loan" value={rupees(borrowed)} />
             {borrowed > 0 && (
               <div className="lg:hidden">
