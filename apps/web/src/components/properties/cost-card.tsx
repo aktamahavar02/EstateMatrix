@@ -693,12 +693,14 @@ export default function CostCard({
   basic,
   start,
   defaultUnit = "sqyd",
+  initialAreaM2 = null,
   className,
 }: {
   /** The project being priced. Without it the card is the standalone calculator, starting from `start`. */
   basic?: ProjectBasic;
   start?: { price: number; cashPct: number };
   defaultUnit?: AreaUnit;
+  initialAreaM2?: number | null;
   className?: string;
 }) {
   const { lo, hi } = basic ? listedPrices(basic) : { lo: null, hi: null };
@@ -730,7 +732,7 @@ export default function CostCard({
   };
   const [pickedUnit, setPickedUnit] = useState<AreaUnit | null>(null);
   const quoteUnit = pickedUnit ?? defaultUnit;
-  const [quoteArea, setQuoteArea] = useState<number | null>(null);
+  const [quoteArea, setQuoteArea] = useState(initialAreaM2);
   const [rent, setRent] = useState(initial.rent);
   const [price, setPrice] = useState(initial.price);
   const [cashPct, setCashPct] = useState(initial.cashPct);
@@ -767,10 +769,10 @@ export default function CostCard({
     ready,
     commercialPick,
   };
-  const changed = quoteUnit !== defaultUnit || quoteArea != null ||
+  const changed = quoteUnit !== defaultUnit || quoteArea !== initialAreaM2 ||
     (Object.keys(initial) as (keyof typeof initial)[]).some((k) => initial[k] !== current[k]);
   const reset = () => {
-    setQuoteArea(null);
+    setQuoteArea(initialAreaM2);
     setPickedUnit(null);
     setRent(initial.rent);
     setPrice(initial.price);
@@ -853,7 +855,9 @@ export default function CostCard({
           </Button>
         </CardAction>
         <CardDescription>
-          {!basic
+          {initialAreaM2 != null
+            ? "Using the selected unit’s carpet area. Enter your builder’s quote for the price."
+            : !basic
             ? "Enter your quote to estimate monthly payments and upfront costs."
             : lo == null
               ? "GujRERA lists no price for this project. Enter the amount you were quoted."
@@ -976,97 +980,108 @@ export default function CostCard({
               suffix="years"
             />
           </CostSection>
-          <h3 className="pt-5 pb-2 text-xs font-medium text-muted-foreground">Advanced options</h3>
-          <CostSection title="Cash component" summary={cash ? `${cashPct}% · ${inrCompact(cash)}` : "None"}>
-            <Control
-              label="Cash component"
-              info="The share paid outside the agreement (on-money). It is not in the sale deed, so stamp duty is not charged on it, but no bank lends for it and the law does not protect it."
-              hint={
-                cash > 0
-                  ? `${rupees(cash)} in cash, not in the agreement`
-                  : "Outside the agreement, if the builder asks for it"
-              }
-              value={cashPct}
-              onChange={(n) => setCashPct(Math.round(n))}
-              min={0}
-              max={MAX_CASH_PCT}
-              step={1}
-              decimals={0}
-              suffix="%"
-            />
-          </CostSection>
-          <CostSection title="Additional loan" summary={hasOther ? `${inrCompact(plan.otherLoan)} · ${otherRate}% · ${otherYears} yr` : "None needed"}>
-              <p className="text-xs text-muted-foreground">
-                {hasOther ? "Estimated top-up or personal loan for the amount above the home loan limit." : "These terms apply only if the amount borrowed exceeds the home loan limit."}
-              </p>
-              <Control
-                label="Interest rate"
-                info="A top-up or personal loan costs more than a home loan, and personal-loan interest gets no home-loan tax benefit."
-                hint="Usually 1–4% above a home loan"
-                value={otherRate}
-                onChange={(n) => setOtherRate(round(n, 0.05))}
-                min={8}
-                max={20}
-                step={0.05}
-                decimals={2}
-                suffix="% a year"
-              />
-              <Control
-                label="Loan tenure"
-                hint="Personal loans run up to about 7 years"
-                value={otherYears}
-                onChange={(n) => setOtherYears(Math.round(n))}
-                min={1}
-                max={20}
-                step={1}
-                decimals={0}
-                suffix="years"
-              />
-          </CostSection>
-          <CostSection title="Taxes & government charges" summary={inrCompact(cost.charges)}>
-            <Label className="flex min-h-8 cursor-pointer items-start gap-2 font-normal">
-              <Checkbox className="mt-0.5" checked={womenOnly} onCheckedChange={setWomenOnly} />
-              <span className="flex flex-col gap-0.5">
-                Every buyer on the deed is a woman
-                <span className="text-xs text-muted-foreground">No registration fee</span>
+          <AccordionItem value="advanced" className="min-w-0 border-t">
+            <AccordionTrigger className="min-h-12 items-center text-sm">
+              Advanced options
+              <span className="ml-auto text-right text-xs font-normal text-muted-foreground">
+                {hasOther ? "Additional loan · " : ""}Fees, taxes &amp; rent
               </span>
-            </Label>
-            <Label className="flex min-h-8 cursor-pointer items-start gap-2 font-normal">
-              <Checkbox className="mt-0.5" checked={ready} onCheckedChange={setReady} />
-              <span className="flex flex-col gap-0.5">
-                Ready to move (occupancy certificate received)
-                <span className="text-xs text-muted-foreground">No GST</span>
-              </span>
-            </Label>
-            {!basic && (
-              <Label className="flex min-h-8 cursor-pointer items-start gap-2 font-normal">
-                <Checkbox className="mt-0.5" checked={commercialPick} onCheckedChange={setCommercialPick} />
-                <span className="flex flex-col gap-0.5">
-                  Shop or office, not a home
-                  <span className="text-xs text-muted-foreground">5% stamp duty and 12% GST</span>
-                </span>
-              </Label>
-            )}
-          </CostSection>
-          <CostSection title="Processing fee" summary={`${feePct}% · ${rupees(plan.fee)}`}>
-            <Control
-              label="Processing fee"
-              info="A one-time charge for sanctioning the loan, usually 0.5–1.5% of it. Banks deduct it or ask for it upfront, so it comes from your cash."
-              hint={borrowed > 0 ? `${rupees(plan.fee)} on ${rupees(borrowed)} borrowed, paid from your cash` : "Charged on the amount borrowed"}
-              value={feePct}
-              onChange={(n) => setFeePct(round(n, 0.05))}
-              min={0}
-              max={3}
-              step={0.05}
-              decimals={2}
-              suffix="%"
-            />
-          </CostSection>
-          <RentalYield price={price} rent={rent} onRent={setRent} />
+            </AccordionTrigger>
+            <AccordionContent>
+              <Accordion multiple>
+                <CostSection title="Cash component" summary={cash ? `${cashPct}% · ${inrCompact(cash)}` : "None"}>
+                  <Control
+                    label="Cash component"
+                    info="The share paid outside the agreement (on-money). It is not in the sale deed, so stamp duty is not charged on it, but no bank lends for it and the law does not protect it."
+                    hint={
+                      cash > 0
+                        ? `${rupees(cash)} in cash, not in the agreement`
+                        : "Outside the agreement, if the builder asks for it"
+                    }
+                    value={cashPct}
+                    onChange={(n) => setCashPct(Math.round(n))}
+                    min={0}
+                    max={MAX_CASH_PCT}
+                    step={1}
+                    decimals={0}
+                    suffix="%"
+                  />
+                </CostSection>
+                <CostSection title="Additional loan" summary={hasOther ? `${inrCompact(plan.otherLoan)} · ${otherRate}% · ${otherYears} yr` : "None needed"}>
+                    <p className="text-xs text-muted-foreground">
+                      {hasOther ? "Estimated top-up or personal loan for the amount above the home loan limit." : "These terms apply only if the amount borrowed exceeds the home loan limit."}
+                    </p>
+                    <Control
+                      label="Interest rate"
+                      info="A top-up or personal loan costs more than a home loan, and personal-loan interest gets no home-loan tax benefit."
+                      hint="Usually 1–4% above a home loan"
+                      value={otherRate}
+                      onChange={(n) => setOtherRate(round(n, 0.05))}
+                      min={8}
+                      max={20}
+                      step={0.05}
+                      decimals={2}
+                      suffix="% a year"
+                    />
+                    <Control
+                      label="Loan tenure"
+                      hint="Personal loans run up to about 7 years"
+                      value={otherYears}
+                      onChange={(n) => setOtherYears(Math.round(n))}
+                      min={1}
+                      max={20}
+                      step={1}
+                      decimals={0}
+                      suffix="years"
+                    />
+                </CostSection>
+                <CostSection title="Taxes & government charges" summary={inrCompact(cost.charges)}>
+                  <Label className="flex min-h-8 cursor-pointer items-start gap-2 font-normal">
+                    <Checkbox className="mt-0.5" checked={womenOnly} onCheckedChange={setWomenOnly} />
+                    <span className="flex flex-col gap-0.5">
+                      Every buyer on the deed is a woman
+                      <span className="text-xs text-muted-foreground">No registration fee</span>
+                    </span>
+                  </Label>
+                  <Label className="flex min-h-8 cursor-pointer items-start gap-2 font-normal">
+                    <Checkbox className="mt-0.5" checked={ready} onCheckedChange={setReady} />
+                    <span className="flex flex-col gap-0.5">
+                      Ready to move (occupancy certificate received)
+                      <span className="text-xs text-muted-foreground">No GST</span>
+                    </span>
+                  </Label>
+                  {!basic && (
+                    <Label className="flex min-h-8 cursor-pointer items-start gap-2 font-normal">
+                      <Checkbox className="mt-0.5" checked={commercialPick} onCheckedChange={setCommercialPick} />
+                      <span className="flex flex-col gap-0.5">
+                        Shop or office, not a home
+                        <span className="text-xs text-muted-foreground">5% stamp duty and 12% GST</span>
+                      </span>
+                    </Label>
+                  )}
+                </CostSection>
+                <CostSection title="Processing fee" summary={`${feePct}% · ${rupees(plan.fee)}`}>
+                  <Control
+                    label="Processing fee"
+                    info="A one-time charge for sanctioning the loan, usually 0.5–1.5% of it. Banks deduct it or ask for it upfront, so it comes from your cash."
+                    hint={borrowed > 0 ? `${rupees(plan.fee)} on ${rupees(borrowed)} borrowed, paid from your cash` : "Charged on the amount borrowed"}
+                    value={feePct}
+                    onChange={(n) => setFeePct(round(n, 0.05))}
+                    min={0}
+                    max={3}
+                    step={0.05}
+                    decimals={2}
+                    suffix="%"
+                  />
+                </CostSection>
+                <RentalYield price={price} rent={rent} onRent={setRent} />
+              </Accordion>
+            </AccordionContent>
+          </AccordionItem>
           <dl aria-live="polite" className="sticky bottom-0 z-10 grid grid-cols-3 gap-2 border-y bg-card py-3 text-xs tabular-nums lg:hidden">
             <div><dt className="text-muted-foreground">Monthly EMI</dt><dd className="font-semibold">{rupees(emiTotal)}</dd></div>
             <div><dt className="text-muted-foreground">Upfront</dt><dd className="font-semibold">{inrCompact(upfront)}</dd></div>
-            <div><dt className="text-muted-foreground">Total cost</dt><dd className="font-semibold">{inrCompact(total)}</dd></div>
+            <div><dt className="text-muted-foreground">With interest</dt><dd className="font-semibold">{inrCompact(total)}</dd></div>
           </dl>
         </Accordion>
 
@@ -1095,6 +1110,7 @@ export default function CostCard({
             )}
             {hasOther && <Line label="Includes additional loan" value={rupees(plan.otherLoan)} />}
             {cashShort && <Line label="Savings shortfall" value={rupees(-plan.towardsPrice)} strong />}
+            <Line label="Purchase including fees" value={rupees(price + fees)} />
             <Line label="Total ownership cost" value={rupees(total)} strong />
           </dl>
           <div className="hidden lg:block">{comparison}</div>

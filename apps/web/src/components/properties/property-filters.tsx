@@ -1,5 +1,6 @@
 "use client";
 import { Accordion, AccordionItem, AccordionTrigger, AccordionContent } from "@niveshghar/ui/components/accordion";
+import { UNIT_CATEGORIES, UNIT_LABELS } from "@niveshghar/api/rera/inventory-types";
 import { PROPERTY_TYPES, PROPERTY_LABELS } from "@niveshghar/api/rera/property-types";
 import { PropertyTypeBeta } from "./property-type-badges";
 import AreaChips from "./area-chips";
@@ -262,6 +263,27 @@ export default function PropertyFilters({
       {showAreas && (
         <AreaChips areas={filters.areas} onChange={(areas) => onChange({ ...filters, areas })} />
       )}
+      <Accordion className="shrink-0">
+        <TypeSection title="RERA inventory" count={filters.unitCategories.length}>
+          <p className="text-xs text-muted-foreground">
+            Matches any selected unit type reported to GujRERA. Projects without a matching filing are excluded.
+            Price, size and booking filters apply to the whole project.
+          </p>
+          {UNIT_CATEGORIES.map((category) => (
+            <Label key={category} className="flex items-center gap-2 py-1 text-sm font-normal max-md:min-h-10">
+              <Checkbox
+                checked={filters.unitCategories.includes(category)}
+                onCheckedChange={(on) => set({
+                  unitCategories: on === true
+                    ? [...filters.unitCategories, category]
+                    : filters.unitCategories.filter((c) => c !== category),
+                })}
+              />
+              {UNIT_LABELS[category]}
+            </Label>
+          ))}
+        </TypeSection>
+      </Accordion>
       <Range
         legend="Budget"
         custom={{ unit: "₹ lakh", scale: 100_000 }}

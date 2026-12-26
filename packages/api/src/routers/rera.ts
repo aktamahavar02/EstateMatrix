@@ -3,6 +3,7 @@ import z from "zod";
 
 import { protectedProcedure, publicProcedure, router } from "../index";
 import { VISIT_STATUSES } from "../rera/shortlist";
+import { UNIT_CATEGORIES } from "../rera/inventory-types";
 import { PROPERTY_TYPES } from "../rera/property-types";
 import { detailDataSchema } from "../rera/detail-schema";
 import { nearbyDataSchema } from "../rera/nearby";
@@ -40,6 +41,7 @@ const searchInput = z.object({
   zoom: z.number(),
   compact: z.boolean().optional(),
   criteria: z.object({
+    unitCategories: z.array(z.enum(UNIT_CATEGORIES)).max(UNIT_CATEGORIES.length).optional(),
     propertyTypes: z.array(z.enum(PROPERTY_TYPES)).max(PROPERTY_TYPES.length).optional(),
     types: z.array(z.string()).max(10),
     budgetMin: z.number().positive().nullable(),

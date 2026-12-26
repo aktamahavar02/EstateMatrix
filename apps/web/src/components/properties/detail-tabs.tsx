@@ -1,17 +1,13 @@
 "use client";
 import { ToggleGroup, ToggleGroupItem } from "@niveshghar/ui/components/toggle-group";
-import {
-  createPopoverHandle, Popover, PopoverClose, PopoverContent, PopoverTitle, PopoverTrigger,
-} from "@niveshghar/ui/components/popover";
-import { createTooltipHandle, Tooltip, TooltipContent, TooltipTrigger } from "@niveshghar/ui/components/tooltip";
-import { DetailColumns } from "./detail-columns";
 import dynamic from "next/dynamic";
 import { fetchDetail } from "@niveshghar/api/rera/detail-fetch";
 import { Badge } from "@niveshghar/ui/components/badge";
+import { Empty, EmptyHeader, EmptyTitle, EmptyDescription } from "@niveshghar/ui/components/empty";
+import { UnitInventory, type UnitActions } from "./units/units-tab";
 import { Button } from "@niveshghar/ui/components/button";
 import {
   Card,
-  CardAction,
   CardContent,
   CardDescription,
   CardHeader,
@@ -19,23 +15,14 @@ import {
 } from "@niveshghar/ui/components/card";
 import { MetricBar } from "@/components/metric-bar";
 import { Separator } from "@niveshghar/ui/components/separator";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@niveshghar/ui/components/select";
 import { Skeleton } from "@niveshghar/ui/components/skeleton";
 import { cn } from "@niveshghar/ui/lib/utils";
-import { CheckIcon, DownloadIcon, FileTextIcon, GlobeIcon, LogInIcon, MailIcon, MapPinIcon, PhoneIcon, XIcon } from "lucide-react";
+import { CheckIcon, DownloadIcon, FileTextIcon, GlobeIcon, LogInIcon, MailIcon, MapPinIcon, PhoneIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState, useSyncExternalStore } from "react";
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
-import type { AreaUnit } from "@niveshghar/api/preferences";
 
 import { websiteHref } from "@niveshghar/api/rera/format";
 import { formatArea, inrCompact } from "./constants";
@@ -46,7 +33,7 @@ import { queryClient, trpc, trpcClient } from "@/utils/trpc";
 
 import { filingSummary, fmtDate, type ProjectDetail, type Quarter } from "./detail";
 import { photoUrl } from "./photos";
-import { PdfPages } from "./pdf-pages";
+import { DocumentLibrary } from "./document-library";
 import type { Property } from "./types";
 
 export type DetailState = {
@@ -201,7 +188,7 @@ export function CardSkeleton({
   );
 }
 
-function Unavailable() {
+export function Unavailable() {
   return (
     <Card>
       <CardHeader>
@@ -253,22 +240,6 @@ export function SummaryExtras({ d }: { d: ProjectDetail | null | undefined }) {
   const hasAmenities = d.amenities.length > 0;
   return (
     <>
-      {hasAmenities && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Common amenities</CardTitle>
-            <CardDescription>Declared by the promoter</CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-wrap gap-1.5">
-            {d.amenities.map((a) => (
-              <Badge key={a.label} variant="secondary">
-                {a.label}
-              </Badge>
-            ))}
-          </CardContent>
-        </Card>
-      )}
-
       <Card>
         <CardHeader>
           <CardTitle>Project details</CardTitle>
@@ -289,7 +260,7 @@ export function SummaryExtras({ d }: { d: ProjectDetail | null | undefined }) {
             {d.extendedEnd && (
               <Row label="Extended end date">{fmtDate(d.extendedEnd)}</Row>
             )}
-            <Row label="Land area">{formatArea(d.land.total, unit)}</Row>
+            <Row label="Total project land area">{formatArea(d.land.total, unit)}</Row>
             <Row label="Open area">{formatArea(d.land.open, unit)}</Row>
             <Row label="Covered area">{formatArea(d.land.covered, unit)}</Row>
             <Row label="Total carpet area">
@@ -310,13 +281,27 @@ export function SummaryExtras({ d }: { d: ProjectDetail | null | undefined }) {
         </CardContent>
       </Card>
 
-      {d.landRecords && <LandRecords r={d.landRecords} />}
+      {hasAmenities && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Common amenities</CardTitle>
+            <CardDescription>Declared by the promoter</CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-wrap gap-1.5">
+            {d.amenities.map((a) => (
+              <Badge key={a.label} variant="secondary">
+                {a.label}
+              </Badge>
+            ))}
+          </CardContent>
+        </Card>
+      )}
     </>
   );
 }
 
 /** The numbers a buyer's lawyer looks the land up by. */
-function LandRecords({ r }: { r: NonNullable<ProjectDetail["landRecords"]> }) {
+export function LandRecords({ r }: { r: NonNullable<ProjectDetail["landRecords"]> }) {
   const rows: [string, string | null][] = [
     ["Taluka", r.taluka],
     ["Village (moje)", r.village],
@@ -346,352 +331,18 @@ function LandRecords({ r }: { r: NonNullable<ProjectDetail["landRecords"]> }) {
   );
 }
 
-/* ---------------------------------------------------------------- Plans & papers */
-
-/** The filed PDFs worth reading in the page, in GujRERA's labels, with what each tells a buyer. */
-const PAPERS = [
-  {
-    label: "Approved building / plotting plan",
-    name: "Approved plans",
-    about: "The sanctioned floor plans: what was approved, which can differ from the brochure",
-  },
-  { label: "Project specification", name: "Specification", about: "Flooring, fittings and services the developer filed" },
-  {
-    label: "Sale agreement format",
-    name: "Sale agreement",
-    about: "The draft agreement buyers sign: delay, penalty and cancellation terms",
-  },
-  { label: "Approved layout plan", name: "Layout plan", about: "The site layout: blocks, roads, open space and amenity plots" },
-  { label: "Title report", name: "Title report", about: "Who owns the land, and how the title passed to the developer" },
-  {
-    label: "Title clearance certificate",
-    name: "Title clearance",
-    about: "A lawyer's certificate that the land's title is clear",
-  },
-] as const;
-
-/** The Plans & papers button for building use permissions, one PDF per block. */
-const BU = "Building use permission";
-
-/**
- * Bytes received per file, outside React: a download keeps running in the query cache when the tab unmounts, and
- * the remounted tab must still see its count. GujRERA streams files chunked with no Content-Length, so the total
- * is unknown and only the count can be shown.
- */
-const pdfBytes = new Map<string, number>();
-const pdfListeners = new Set<() => void>();
-const subscribePdfBytes = (fn: () => void) => {
-  pdfListeners.add(fn);
-  return () => void pdfListeners.delete(fn);
-};
-
-// A PDF query holds an object URL; give it back when the cache drops the query.
-queryClient.getQueryCache().subscribe((e) => {
-  if (e.type === "removed" && e.query.queryKey[0] === "gujrera-pdf" && typeof e.query.state.data === "string") {
-    URL.revokeObjectURL(e.query.state.data);
-  }
-});
-
-/**
- * A filed PDF shown in the page. GujRERA's file URL cannot be framed (X-Frame-Options: SAMEORIGIN) and is sent as a
- * download, but it allows cross-origin fetches, so the browser fetches the file and frames a local copy. The file
- * downloads when this mounts, once per page visit.
- */
-function PdfView({ uid, title, className }: { uid: string; title: string; className: string }) {
-  const loaded = useSyncExternalStore(subscribePdfBytes, () => pdfBytes.get(uid) ?? 0, () => 0);
-  const pdf = useQuery({
-    queryKey: ["gujrera-pdf", uid],
-    staleTime: Infinity,
-    queryFn: async () => {
-      const res = await fetch(photoUrl(uid));
-      if (!res.ok || !res.body) throw new Error(`GujRERA answered ${res.status}`);
-      const chunks: Uint8Array<ArrayBuffer>[] = [];
-      let bytes = 0;
-      for (const reader = res.body.getReader(); ; ) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        chunks.push(value);
-        bytes += value.byteLength;
-        pdfBytes.set(uid, bytes);
-        for (const fn of pdfListeners) fn();
-      }
-      // The response says application/pdf but as an attachment; a typed Blob lets the frame preview it. The object
-      // URL lives as long as the query (revoked above), so a cached file shows at once, with no loader flash.
-      return URL.createObjectURL(new Blob(chunks, { type: "application/pdf" }));
-    },
-  });
-
-  if (pdf.isError) {
-    return (
-      <p className="text-sm text-muted-foreground">GujRERA did not send this file. Use Download, or try again later.</p>
-    );
-  }
-  if (!pdf.data) {
-    return (
-      <div className="relative">
-        <Skeleton className={className} />
-        <p
-          role="status"
-          className="absolute inset-0 flex items-center justify-center text-sm text-muted-foreground tabular-nums"
-        >
-          {loaded ? `Loading from GujRERA… ${(loaded / 1048576).toFixed(1)} MB` : "Connecting to GujRERA…"}
-        </p>
-      </div>
-    );
-  }
-  return <PdfPages url={pdf.data} title={title} className={className} />;
-}
-
-/** The Brochure tab. */
-export function BrochureCard({ d, locked }: { d: ProjectDetail | null | undefined; locked: boolean }) {
-  if (locked) {
-    return <LoginPrompt className="lg:col-span-2" description="The developer's brochure is available after you log in." />;
-  }
-  if (d === undefined) return <CardSkeleton className="lg:col-span-2" rows={6} />;
-  const uid = d?.docs.find((x) => x.label === "Brochure")?.uid;
-  return (
-    <Card className="lg:col-span-2">
-      <CardHeader>
-        <CardTitle>Brochure</CardTitle>
-        <CardDescription>The developer's marketing brochure, as filed on GujRERA</CardDescription>
-        {uid && (
-          <CardAction>
-            <FileLink uid={uid}>Download</FileLink>
-          </CardAction>
-        )}
-      </CardHeader>
-      <CardContent>
-        {uid ? (
-          <PdfView uid={uid} title="Brochure" className="h-[75vh] w-full" />
-        ) : (
-          <p className="text-sm text-muted-foreground">No brochure is filed for this project.</p>
-        )}
-      </CardContent>
-    </Card>
-  );
-}
-
-/** Plans & papers: the filed PDFs other than the brochure, one at a time. */
-export function PapersTab({ d }: { d: ProjectDetail | null | undefined }) {
-  // Building use permissions: one per block, issued as blocks finish. Newest first; picked by block below.
-  const permits = (d?.permissions ?? [])
-    .flatMap((x) => (x.pdf ? [{ ...x, pdf: x.pdf }] : []))
-    .sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""));
-  const [block, setBlock] = useState(0);
-  const permit = permits[Math.min(block, permits.length - 1)];
-  const papers = [
-    ...PAPERS.flatMap((x) => {
-      const uid = d?.docs.find((doc) => doc.label === x.label)?.uid;
-      return uid ? [{ label: x.label as string, name: x.name as string, about: x.about as string, uid }] : [];
-    }),
-    ...(permit
-      ? [
-          {
-            label: BU,
-            name: "BU permission",
-            about: `Permission to occupy ${permit.block || "the block"}${permit.date ? `, issued ${fmtDate(permit.date)}` : ""}`,
-            uid: permit.pdf,
-          },
-        ]
-      : []),
-  ];
-  const [picked, setPicked] = useState<string | null>(null);
-  const paper = papers.find((x) => x.label === picked) ?? papers[0];
-
-  if (d === undefined) return <CardSkeleton className="lg:col-span-2" rows={6} />;
-  if (d === null) return <Unavailable />;
-  if (!paper) {
-    return (
-      <Card className="lg:col-span-2">
-        <CardContent>
-          <p className="text-sm text-muted-foreground">None of these documents is filed for this project.</p>
-        </CardContent>
-      </Card>
-    );
-  }
-  return (
-    <Card className="lg:col-span-2">
-      <CardHeader>
-        <CardTitle>{paper.name}</CardTitle>
-        <CardDescription>{paper.about}, as filed on GujRERA</CardDescription>
-        <CardAction>
-          <FileLink uid={paper.uid}>Download</FileLink>
-        </CardAction>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-3">
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Document">
-          {papers.map((x) => (
-            <Button
-              key={x.label}
-              size="sm"
-              variant={x.label === paper.label ? "secondary" : "outline"}
-              aria-pressed={x.label === paper.label}
-              className="max-md:h-10"
-              onClick={() => setPicked(x.label)}
-            >
-              {x.name}
-            </Button>
-          ))}
-        </div>
-        {paper.label === BU && permits.length > 1 && (
-          <Select
-            value={String(permits.indexOf(permit))}
-            onValueChange={(v) => setBlock(Number(v))}
-            items={permits.map((x, i) => ({ value: String(i), label: x.block || `Permission ${i + 1}` }))}
-          >
-            <SelectTrigger className="w-full sm:w-72" aria-label="Block">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                {permits.map((x, i) => (
-                  <SelectItem key={`${x.pdf}-${i}`} value={String(i)}>
-                    {x.block || `Permission ${i + 1}`}
-                    {x.date ? ` · ${fmtDate(x.date)}` : ""}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-        )}
-        <PdfView key={paper.uid} uid={paper.uid} title={paper.name} className="h-[75vh] w-full" />
-      </CardContent>
-    </Card>
-  );
-}
-
 /* ---------------------------------------------------------------- Documents */
 
-/** Long lists (one entry per block, up to hundreds) show this many until asked for all. */
-const LIST_SHOWN = 8;
-
-/** Documents: the project's own files, then NOCs, which can run to one per block. */
-const DOCS_SHOWN = 20;
-
-export function DocumentsTab({ d }: { d: ProjectDetail | null | undefined }) {
-  const [allPermissions, setAllPermissions] = useState(false);
-  const [allDocs, setAllDocs] = useState(false);
-  if (d === undefined) {
-    return (
-      <>
-        <CardSkeleton rows={3} />
-        <CardSkeleton rows={3} />
-      </>
-    );
-  }
-  if (d === null) return <Unavailable />;
+export function DocumentsTab({ d, initialSection }: { d: ProjectDetail | null | undefined; initialSection?: string | null }) {
+  if (d === undefined) return <CardSkeleton className="lg:col-span-2" rows={6} />;
+  if (!d) return <Unavailable />;
   return (
     <>
-      {d.docs.length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Project documents</CardTitle>
-            <CardDescription>Public files on GujRERA</CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-3">
-            <ul className="flex flex-col gap-2">
-              {(allDocs ? d.docs : d.docs.slice(0, DOCS_SHOWN)).map((x) => (
-                <li
-                  key={x.uid}
-                  className="flex items-center justify-between gap-2 text-sm"
-                >
-                  <span className="min-w-0 break-words">{x.label}</span>
-                  <FileLink uid={x.uid}>Download</FileLink>
-                </li>
-              ))}
-            </ul>
-            {d.docs.length > DOCS_SHOWN && (
-              <Button
-                variant="outline"
-                size="sm"
-                className="self-start max-md:h-10"
-                aria-expanded={allDocs}
-                onClick={() => setAllDocs(!allDocs)}
-              >
-                {allDocs ? "Show fewer" : `Show all ${d.docs.length} documents`}
-              </Button>
-            )}
-          </CardContent>
-        </Card>
-      )}
-
-      {d.filings.length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Certificates</CardTitle>
-            <CardDescription>
-              Architect, engineer and CA certificates per filing
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-4">
-            <CertifiedBy c={d.certifiedBy} />
-            <ul className="flex flex-col divide-y">
-              {d.filings.map((f, i) => (
-                <li
-                  key={`${f.type}-${i}`}
-                  className="flex flex-col gap-1 py-2 first:pt-0 last:pb-0"
-                >
-                  <div className="flex items-center justify-between gap-2 text-sm">
-                    <span className="font-medium">{f.type}</span>
-                    <span className="text-xs text-muted-foreground">
-                      {fmtDate(f.date)}
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap gap-x-3 gap-y-1">
-                    {f.architect && (
-                      <FileLink uid={f.architect}>Architect</FileLink>
-                    )}
-                    {f.engineer && (
-                      <FileLink uid={f.engineer}>Engineer</FileLink>
-                    )}
-                    {f.ca && <FileLink uid={f.ca}>CA</FileLink>}
-                    {f.form8 && <FileLink uid={f.form8}>Form 8</FileLink>}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </CardContent>
-        </Card>
-      )}
-
-      {d.permissions.length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Building use permission</CardTitle>
-            <CardDescription>Occupation / BU certificate</CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-4">
-            {(allPermissions ? d.permissions : d.permissions.slice(0, LIST_SHOWN)).map((x, i) => (
-              // Blocks can be blank or repeated in the filings.
-              <div key={`${x.block}-${i}`} className="flex flex-col gap-2">
-                <dl className="grid grid-cols-2 gap-4">
-                  <Row label="Block">{x.block || "—"}</Row>
-                  <Row label="Received on">{fmtDate(x.date)}</Row>
-                </dl>
-                {x.number && (
-                  <Row label="Certificate no.">
-                    {
-                      <span className="break-all font-mono text-xs">
-                        {x.number}
-                      </span>
-                    }
-                  </Row>
-                )}
-                {x.pdf && <FileLink uid={x.pdf}>Certificate</FileLink>}
-              </div>
-            ))}
-            {d.permissions.length > LIST_SHOWN && (
-              <Button
-                variant="outline"
-                size="sm"
-                className="self-start max-md:h-10"
-                aria-expanded={allPermissions}
-                onClick={() => setAllPermissions(!allPermissions)}
-              >
-                {allPermissions ? "Show fewer" : `Show all ${d.permissions.length} blocks`}
-              </Button>
-            )}
-          </CardContent>
+      <DocumentLibrary key={initialSection} d={d} initialSection={initialSection} />
+      {(d.certifiedBy.architect || d.certifiedBy.engineer) && (
+        <Card className="lg:col-span-2">
+          <CardHeader><CardTitle>Latest certification</CardTitle></CardHeader>
+          <CardContent><CertifiedBy c={d.certifiedBy} /></CardContent>
         </Card>
       )}
     </>
@@ -736,9 +387,9 @@ function CertifiedBy({ c }: { c: ProjectDetail["certifiedBy"] }) {
   );
 }
 
-/** The account buyers' money must be paid into. Kept apart so it can follow the documents. */
+/** A RERA account statement can be present even when the collection bank is missing. */
 export function BankCard({ d }: { d: ProjectDetail }) {
-  if (!d.collectionBank) return null;
+  if (!d.collectionBank && !d.reraAccount) return null;
   return (
     <Card>
       <CardHeader>
@@ -746,26 +397,30 @@ export function BankCard({ d }: { d: ProjectDetail }) {
         <CardDescription>RERA designated account</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        <dl className="grid grid-cols-2 gap-4">
-          <Row label="Bank">{d.collectionBank.bank}</Row>
-          <Row label="Branch">{d.collectionBank.branch ?? "—"}</Row>
-          <Row label="IFSC">
-            <span className="font-mono text-xs">
-              {d.collectionBank.ifsc ?? "—"}
-            </span>
-          </Row>
-          <Row label="Account no.">
-            <span className="font-mono text-xs">
-              {d.collectionBank.account ?? "—"}
-            </span>
-          </Row>
-        </dl>
-        {d.collectionBank.name && (
-          <Row label="Account holder">{d.collectionBank.name}</Row>
+        {d.collectionBank && (
+          <>
+            <dl className="grid grid-cols-2 gap-4">
+              <Row label="Bank">{d.collectionBank.bank}</Row>
+              <Row label="Branch">{d.collectionBank.branch ?? "—"}</Row>
+              <Row label="IFSC">
+                <span className="font-mono text-xs">
+                  {d.collectionBank.ifsc ?? "—"}
+                </span>
+              </Row>
+              <Row label="Account no.">
+                <span className="font-mono text-xs">
+                  {d.collectionBank.account ?? "—"}
+                </span>
+              </Row>
+            </dl>
+            {d.collectionBank.name && (
+              <Row label="Account holder">{d.collectionBank.name}</Row>
+            )}
+          </>
         )}
         {d.reraAccount && (
           <>
-            <Separator />
+            {d.collectionBank && <Separator />}
             <dl className="grid grid-cols-3 gap-4">
               <Row label="Deposited">{inrCompact(d.reraAccount.deposit)}</Row>
               <Row label="Withdrawn">
@@ -1062,7 +717,7 @@ export function Tile({
   );
 }
 
-function ProgressHero({ d }: { d: ProjectDetail }) {
+export function ProgressHero({ d }: { d: ProjectDetail }) {
   const s = d.scores;
   const overall = s?.overall ?? d.blocks[0]?.progress ?? null;
   if (overall == null) return null;
@@ -1118,7 +773,7 @@ const ProgressArea = dynamic(() => import("@niveshghar/ui/components/progress-ar
   loading: () => <Skeleton className="h-48 w-full" />,
 });
 
-function TrendChart({ points }: { points: ProjectDetail["trend"] }) {
+export function TrendChart({ points }: { points: ProjectDetail["trend"] }) {
   if (points.length < 2) return null;
   return (
     <Card className="min-w-0 self-stretch">
@@ -1153,7 +808,7 @@ function blockFacts(b: Block): string | null {
 const finishedLate = (s: Block["stages"][number]) =>
   s.done >= 100 && !!s.actualEnd && !!s.end && s.actualEnd > s.end;
 
-function Stages({ d }: { d: ProjectDetail }) {
+export function Stages({ d }: { d: ProjectDetail }) {
   const blocks = d.blocks.filter((b) => b.stages.length > 0);
   if (blocks.length === 0) return null;
   return (
@@ -1217,7 +872,7 @@ function Stages({ d }: { d: ProjectDetail }) {
   );
 }
 
-function AmenityProgress({ d }: { d: ProjectDetail }) {
+export function AmenityProgress({ d }: { d: ProjectDetail }) {
   if (d.amenities.length === 0) return null;
   return (
     <Card className="lg:col-span-2">
@@ -1254,9 +909,9 @@ function AmenityProgress({ d }: { d: ProjectDetail }) {
   );
 }
 
-function Spend({ d }: { d: ProjectDetail }) {
+export function Spend({ d }: { d: ProjectDetail }) {
   const f = d.finance;
-  const declared = d.cost.total != null || d.cost.land != null;
+  const declared = Object.values(d.cost).some((value) => value != null);
   if (!f && !declared) return null;
   const share = f?.estimated ? (f.incurred / f.estimated) * 100 : null;
   return (
@@ -1288,8 +943,9 @@ function Spend({ d }: { d: ProjectDetail }) {
         {f && declared && <Separator />}
         {declared && (
           <dl className="grid grid-cols-2 gap-4">
-            <Row label="Project cost">{inrCompact(d.cost.total)}</Row>
-            <Row label="Land cost">{inrCompact(d.cost.land)}</Row>
+            {d.cost.total != null && <Row label="Project cost">{inrCompact(d.cost.total)}</Row>}
+            {d.cost.land != null && <Row label="Land cost">{inrCompact(d.cost.land)}</Row>}
+            {d.cost.estimated != null && <Row label="Declared estimate">{inrCompact(d.cost.estimated)}</Row>}
           </dl>
         )}
       </CardContent>
@@ -1313,7 +969,7 @@ const Q_LABEL: Record<Quarter["status"], string> = {
 const quarterText = (x: Quarter) =>
   `${x.name} (${x.period}) — ${Q_LABEL[x.status]}${x.submitted ? `, filed ${fmtDate(x.submitted)}` : x.due ? `, due ${fmtDate(x.due)}` : ""}`;
 
-function Compliance({ d }: { d: ProjectDetail }) {
+export function Compliance({ d }: { d: ProjectDetail }) {
   const [pickedQuarter, setPickedQuarter] = useState<string | null>(null);
   const q = d.quarters;
   const { filed, overdue, due, annual: annualDone } = filingSummary(d);
@@ -1421,207 +1077,16 @@ function Compliance({ d }: { d: ProjectDetail }) {
   );
 }
 
-type Unit = ProjectDetail["units"][number];
-
-const unitText = (u: Unit, unit: AreaUnit) =>
-  [
-    `${u.block ? `Block ${u.block} · ` : ""}Unit ${u.flat}`,
-    u.usage,
-    u.carpet != null ? `Carpet ${formatArea(u.carpet, unit)}` : null,
-    u.extra != null ? `Balcony/terrace ${formatArea(u.extra, unit)}` : null,
-    u.booked ? `Booked${u.agreementDate ? ` (agreement ${fmtDate(u.agreementDate)})` : ""}` : "Unbooked",
-  ]
-    .filter(Boolean)
-    .join(" · ");
-
-function UnitDetails({ item, unit }: { item: Unit; unit: AreaUnit }) {
-  return (
-    <PopoverContent side="top" className="max-w-[calc(100vw-2rem)] gap-3 p-3">
-      <div className="flex items-center justify-between gap-2">
-        <PopoverTitle className="break-words">
-          {item.block && `Block ${item.block} · `}Unit {item.flat}
-        </PopoverTitle>
-        <PopoverClose aria-label="Close unit details" render={<Button variant="ghost" size="icon-sm" />}>
-          <XIcon />
-        </PopoverClose>
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <Badge variant={item.booked ? "default" : "outline"}>{item.booked ? "Booked" : "Unbooked"}</Badge>
-        {item.usage}
-      </div>
-      <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1.5 text-right tabular-nums [&_dt]:text-left [&_dt]:text-muted-foreground">
-        <dt>Carpet area</dt><dd>{formatArea(item.carpet, unit)}</dd>
-        {item.extra != null && <><dt>Balcony / terrace</dt><dd>{formatArea(item.extra, unit)}</dd></>}
-        {item.booked && item.agreementDate && <><dt>Agreement date</dt><dd>{fmtDate(item.agreementDate)}</dd></>}
-      </dl>
-    </PopoverContent>
+export function UnitsTab({ d, initialCategory, onCalculate }: UnitActions & { d: ProjectDetail | null | undefined }) {
+  if (d === undefined) return <CardSkeleton rows={5} />;
+  if (!d) return <Unavailable />;
+  if (!d.units.length) return (
+    <Empty>
+      <EmptyHeader>
+        <EmptyTitle>Individual units unavailable</EmptyTitle>
+        <EmptyDescription>The saved GujRERA filing has no unit-level records for this project.</EmptyDescription>
+      </EmptyHeader>
+    </Empty>
   );
-}
-
-/** Unit buttons drawn before "Show all": the 90th percentile project has 258 units. */
-const UNITS_SHOWN = 300;
-
-function UnitGrid({ d }: { d: ProjectDetail }) {
-  const unit = useAreaUnit();
-  // Thousands of units can share the same two overlays. Resolve keys against the latest filing.
-  const [tooltip] = useState(() => createTooltipHandle<string>());
-  const [popover] = useState(() => createPopoverHandle<string>());
-  const [detailsOpen, setDetailsOpen] = useState(false);
-  const [allUnits, setAllUnits] = useState(false);
-  if (d.units.length === 0) return null;
-  const keyOf = (u: Unit) => JSON.stringify([u.block, u.flat]);
-  const byKey = new Map<string, Unit>();
-  const booked = d.units.filter((u) => u.booked).length;
-  // Most projects have under 100 units, but some file thousands (4,798 at most): a few hundred buttons show at
-  // first, the rest on request, so a big project's page stays quick.
-  const limit = allUnits ? d.units.length : UNITS_SHOWN;
-  const byBlock = new Map<string, ProjectDetail["units"]>();
-  for (const u of d.units.slice(0, limit)) {
-    byKey.set(keyOf(u), u);
-    const list = byBlock.get(u.block);
-    if (list) list.push(u);
-    else byBlock.set(u.block, [u]);
-  }
-  return (
-    <Card className="lg:col-span-2">
-      <CardHeader>
-        <CardTitle>Unit-wise booking</CardTitle>
-        <CardDescription>
-          {booked} booked · {d.units.length - booked} unbooked · select a unit
-          for details
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-3">
-        {[...byBlock].map(([block, units]) => (
-          <div key={block} className="flex flex-col gap-1.5">
-            {byBlock.size > 1 && (
-              <h3 className="text-xs font-medium text-muted-foreground">
-                {block ? `Block ${block}` : "Other units"}
-              </h3>
-            )}
-            <div className="flex flex-wrap gap-1">
-              {units.map((u) => {
-                const key = keyOf(u);
-                return (
-                  <TooltipTrigger
-                    key={key}
-                    handle={tooltip}
-                    payload={key}
-                    delay={250}
-                    render={<PopoverTrigger handle={popover} payload={key} />}
-                    aria-label={unitText(u, unit)}
-                    className={cn(
-                      "flex h-6 min-w-9 items-center justify-center px-1 text-[10px] tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:h-8 max-md:min-w-10",
-                      u.booked ? "bg-primary text-primary-foreground" : "border bg-background text-muted-foreground",
-                      "aria-expanded:ring-2 aria-expanded:ring-ring aria-expanded:ring-offset-1 aria-expanded:ring-offset-background",
-                    )}
-                  >
-                    {u.flat}
-                  </TooltipTrigger>
-                );
-              })}
-            </div>
-          </div>
-        ))}
-        {d.units.length > UNITS_SHOWN && (
-          <Button
-            variant="outline"
-            size="sm"
-            className="self-start max-md:h-10"
-            aria-expanded={allUnits}
-            onClick={() => setAllUnits(!allUnits)}
-          >
-            {allUnits ? `Show first ${UNITS_SHOWN} units` : `Show all ${d.units.length.toLocaleString("en-IN")} units`}
-          </Button>
-        )}
-        <Tooltip handle={tooltip} disabled={detailsOpen}>
-          {({ payload }) => {
-            const item = payload && byKey.get(payload);
-            return item ? <TooltipContent>{unitText(item, unit)}</TooltipContent> : null;
-          }}
-        </Tooltip>
-        <Popover handle={popover} onOpenChange={setDetailsOpen}>
-          {({ payload }) => {
-            const item = payload && byKey.get(payload);
-            return item ? <UnitDetails item={item} unit={unit} /> : null;
-          }}
-        </Popover>
-        <div className="flex gap-3 text-[11px] text-muted-foreground">
-          <span className="flex items-center gap-1">
-            <span className="inline-block size-2.5 bg-primary" />
-            Booked
-          </span>
-          <span className="flex items-center gap-1">
-            <span className="inline-block size-2.5 border" />
-            Unbooked
-          </span>
-        </div>
-      </CardContent>
-    </Card>
-  );
-}
-
-export function ProgressTab({
-  d,
-  p,
-  sales,
-}: {
-  d: ProjectDetail | null | undefined;
-  p: Property;
-  sales: React.ReactNode;
-}) {
-  if (d === undefined) {
-    return (
-      <>
-        <CardSkeleton rows={3} />
-        <CardSkeleton rows={3} />
-        <CardSkeleton rows={2} />
-        <CardSkeleton rows={2} />
-      </>
-    );
-  }
-  if (d === null) return <DetailColumns><Unavailable />{sales}</DetailColumns>;
-  const empty =
-    !d.scores &&
-    d.trend.length === 0 &&
-    d.blocks.length === 0 &&
-    d.quarters.length === 0 &&
-    d.units.length === 0 &&
-    d.amenities.length === 0;
-  if (empty) {
-    return (
-      <DetailColumns>
-        <Card>
-          <CardHeader>
-            <CardTitle>No progress filings yet</CardTitle>
-            <CardDescription>
-              {p.name} has no published progress or compliance data on GujRERA.
-            </CardDescription>
-          </CardHeader>
-        </Card>
-        <Spend d={d} />
-        {sales}
-      </DetailColumns>
-    );
-  }
-  return (
-    <>
-      {(d.scores?.overall ?? d.blocks[0]?.progress) != null && d.trend.length >= 2 ? (
-        <>
-          <ProgressHero d={d} />
-          <TrendChart points={d.trend} />
-        </>
-      ) : null}
-      <DetailColumns>
-        {d.trend.length < 2 && <ProgressHero d={d} />}
-        {(d.scores?.overall ?? d.blocks[0]?.progress) == null && <TrendChart points={d.trend} />}
-        {sales}
-        <Spend d={d} />
-        <Compliance d={d} />
-      </DetailColumns>
-      <UnitGrid d={d} />
-      <Stages d={d} />
-      <AmenityProgress d={d} />
-    </>
-  );
+  return <UnitInventory key={initialCategory ?? "all"} d={d} initialCategory={initialCategory} onCalculate={onCalculate} />;
 }

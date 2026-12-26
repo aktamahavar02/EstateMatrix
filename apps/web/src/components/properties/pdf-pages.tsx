@@ -3,7 +3,7 @@
 import { Button } from "@niveshghar/ui/components/button";
 import { ChevronLeftIcon, ChevronRightIcon, MaximizeIcon, MinimizeIcon, ZoomInIcon, ZoomOutIcon } from "lucide-react";
 import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 type Box = { w: number; h: number };
 
@@ -26,88 +26,111 @@ export function PdfPages({ url, title, className }: { url: string; title: string
   const [page, setPage] = useState(0);
   const [box, setBox] = useState<Box | null>(null);
   const [zoom, setZoom] = useState(1);
-  const zoomBy = (d: 1 | -1) =>
-    setZoom((z) =>
-      d > 0 ? (ZOOMS.find((x) => x > z + 0.01) ?? z) : ([...ZOOMS].reverse().find((x) => x < z - 0.01) ?? z),
-    );
+  const strip = useRef<HTMLDivElement>(null);
+  const pageRef = useRef(0);
+  const target = useRef(1);
+  const tick = useRef(0);
+  const anchor = useRef<{ slide: HTMLElement; x: number; y: number; left: number; top: number } | null>(null);
 
-  // Pinch: two fingers on touch screens, a trackpad pinch (wheel + ctrlKey in Chrome, Edge and Firefox; gesture
-  // events in Safari). Listeners are non-passive so the browser does not zoom the whole page instead.
-  const zoomRef = useRef(1);
-  zoomRef.current = zoom;
+  // Sample the point under the fingers once per display frame. Keep it in place as the page grows.
+  const requestZoom = (value: number, x?: number, y?: number, dx = 0, dy = 0) => {
+    target.current = clampZoom(value);
+    cancelAnimationFrame(tick.current);
+    tick.current = requestAnimationFrame(() => {
+      const slide = strip.current?.children[pageRef.current] as HTMLElement | undefined;
+      const paper = slide?.firstElementChild;
+      if (slide && paper) {
+        const bounds = slide.getBoundingClientRect();
+        const rect = paper.getBoundingClientRect();
+        const left = x ?? bounds.left + bounds.width / 2;
+        const top = y ?? bounds.top + bounds.height / 2;
+        if (rect.width && rect.height) {
+          anchor.current = { slide, x: (left - dx - rect.left) / rect.width,
+            y: (top - dy - rect.top) / rect.height, left, top };
+        }
+      }
+      setZoom(target.current);
+    });
+  };
+  useLayoutEffect(() => {
+    const point = anchor.current;
+    anchor.current = null;
+    const rect = point?.slide.firstElementChild?.getBoundingClientRect();
+    if (!point || !rect) return;
+    point.slide.scrollLeft += rect.left + point.x * rect.width - point.left;
+    point.slide.scrollTop += rect.top + point.y * rect.height - point.top;
+  }, [zoom]);
+
+  const zoomBy = (d: 1 | -1) => {
+    const z = target.current;
+    requestZoom(d > 0 ? (ZOOMS.find((x) => x > z + 0.01) ?? z)
+      : ([...ZOOMS].reverse().find((x) => x < z - 0.01) ?? z));
+  };
+
   useEffect(() => {
     const el = strip.current;
     if (!el) return;
-    let pending = zoomRef.current;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const scaleBy = (f: number) => {
-      pending = clampZoom(pending * f);
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        timer = undefined;
-        setZoom(pending);
-      }, PINCH_SETTLE_MS);
-    };
-    // Start from the drawn zoom, unless a pinch is still settling (its zoom is not drawn yet).
-    const begin = () => {
-      if (!timer) pending = zoomRef.current;
-    };
+    let span = 0;
+    let lastX = 0;
+    let lastY = 0;
+    let gesture = 0;
     const onWheel = (e: WheelEvent) => {
       if (!e.ctrlKey) return;
       e.preventDefault();
-      begin();
-      scaleBy(Math.exp(-e.deltaY / 100));
+      if (span || gesture) return;
+      const pixels = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? el.clientHeight : 1);
+      requestZoom(target.current * Math.exp(-pixels / 100), e.clientX, e.clientY);
     };
-    let span = 0;
-    const spanOf = (t: TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
-    const onTouchStart = (e: TouchEvent) => {
-      if (e.touches.length === 2) {
-        begin();
-        span = spanOf(e.touches);
+    const touch = (e: TouchEvent) => {
+      if (e.touches.length !== 2) {
+        span = 0;
+        return;
       }
-    };
-    const onTouchMove = (e: TouchEvent) => {
-      if (e.touches.length !== 2 || !span) return;
-      e.preventDefault();
-      const next = spanOf(e.touches);
-      scaleBy(next / span);
+      const [a, b] = [e.touches[0], e.touches[1]];
+      const next = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+      const x = (a.clientX + b.clientX) / 2;
+      const y = (a.clientY + b.clientY) / 2;
+      if (e.type === "touchmove" && span && next) {
+        if (e.cancelable) e.preventDefault();
+        requestZoom(target.current * next / span, x, y, x - lastX, y - lastY);
+      }
       span = next;
+      lastX = x;
+      lastY = y;
     };
-    const onTouchEnd = (e: TouchEvent) => {
-      if (e.touches.length < 2) span = 0;
-    };
-    let gesture = 1;
+    // Safari also emits gesture events for touchscreen pinches. Handle each gesture only once.
     const onGestureStart = (e: Event) => {
       e.preventDefault();
-      begin();
       gesture = 1;
     };
     const onGestureChange = (e: Event) => {
       e.preventDefault();
-      const scale = (e as Event & { scale: number }).scale;
-      scaleBy(scale / gesture);
+      const { scale, clientX, clientY } = e as MouseEvent & { scale: number };
+      if (!span && gesture && scale > 0) requestZoom(target.current * scale / gesture, clientX, clientY);
       gesture = scale;
     };
+    const onGestureEnd = () => { gesture = 0; };
     el.addEventListener("wheel", onWheel, { passive: false });
-    el.addEventListener("touchstart", onTouchStart, { passive: true });
-    el.addEventListener("touchmove", onTouchMove, { passive: false });
-    el.addEventListener("touchend", onTouchEnd);
+    el.addEventListener("touchstart", touch, { passive: true });
+    el.addEventListener("touchmove", touch, { passive: false });
+    el.addEventListener("touchend", touch);
+    el.addEventListener("touchcancel", touch);
+    el.addEventListener("gestureend", onGestureEnd);
     el.addEventListener("gesturestart", onGestureStart);
     el.addEventListener("gesturechange", onGestureChange);
     return () => {
-      clearTimeout(timer);
+      cancelAnimationFrame(tick.current);
+      el.removeEventListener("touchcancel", touch);
+      el.removeEventListener("gestureend", onGestureEnd);
       el.removeEventListener("wheel", onWheel);
-      el.removeEventListener("touchstart", onTouchStart);
-      el.removeEventListener("touchmove", onTouchMove);
-      el.removeEventListener("touchend", onTouchEnd);
+      el.removeEventListener("touchstart", touch);
+      el.removeEventListener("touchmove", touch);
+      el.removeEventListener("touchend", touch);
       el.removeEventListener("gesturestart", onGestureStart);
       el.removeEventListener("gesturechange", onGestureChange);
     };
   }, [doc]);
-  const strip = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLDivElement>(null);
-  // The page in view, for keeping it in view when the strip resizes (scrollLeft is in pixels, pages are not).
-  const pageRef = useRef(0);
   const [full, setFull] = useState(false);
   // iPhone Safari has no element fullscreen: no button there.
   const [canFull, setCanFull] = useState(false);
@@ -139,6 +162,7 @@ export function PdfPages({ url, title, className }: { url: string; title: string
       setDoc(null);
       setPage(0);
       pageRef.current = 0;
+      target.current = 1;
       setZoom(1);
     };
   }, [url]);
@@ -187,14 +211,18 @@ export function PdfPages({ url, title, className }: { url: string; title: string
           else if (e.key === "f" && canFull) toggleFull();
           else if (e.key === "+" || e.key === "=") zoomBy(1);
           else if (e.key === "-") zoomBy(-1);
-          else if (e.key === "0") setZoom(1);
+          else if (e.key === "0") requestZoom(1);
           else return;
           e.preventDefault();
         }}
       >
         {doc && box
           ? Array.from({ length: count }, (_, i) => (
-              <Page key={i} doc={doc} n={i + 1} box={box} zoom={zoom} near={Math.abs(i - page) <= 1} />
+              <div key={i} className="flex h-full w-full shrink-0 snap-center overflow-auto [scrollbar-width:none] [overflow-anchor:none]">
+                {Math.abs(i - page) <= 1 && (
+                  <Page doc={doc} n={i + 1} box={box} zoom={zoom} active={i === page} />
+                )}
+              </div>
             ))
           : null}
       </div>
@@ -224,7 +252,7 @@ export function PdfPages({ url, title, className }: { url: string; title: string
           className="min-w-14 tabular-nums"
           title="Fit page"
           aria-label={`Zoom ${Math.round(zoom * 100)}%, fit page`}
-          onClick={() => setZoom(1)}
+          onClick={() => requestZoom(1)}
         >
           {Math.round(zoom * 100)}%
         </Button>
@@ -253,40 +281,55 @@ export function PdfPages({ url, title, className }: { url: string; title: string
   );
 }
 
-/**
- * One page, fitted inside the strip times the zoom, drawn sharp for the screen's pixel ratio, only while near the
- * view. A zoomed page scrolls inside its slide.
- */
-function Page({ doc, n, box, zoom, near }: { doc: PDFDocumentProxy; n: number; box: Box; zoom: number; near: boolean }) {
-  const canvas = useRef<HTMLCanvasElement>(null);
+/** Scale the last completed canvas immediately. Only redraw the active page at high resolution after zoom settles. */
+function Page({ doc, n, box, zoom, active }: {
+  doc: PDFDocumentProxy; n: number; box: Box; zoom: number; active: boolean;
+}) {
+  const surface = useRef<HTMLDivElement>(null);
+  const [ratio, setRatio] = useState(0);
+  const width = Math.min(box.w, box.h * ratio);
+  const height = ratio ? width / ratio : 0;
+  const resolution = active ? zoom : 1;
+
   useEffect(() => {
-    if (!near) return;
     let cancelled = false;
     let task: RenderTask | undefined;
-    doc.getPage(n).then((p) => {
-      const c = canvas.current;
-      if (cancelled || !c) return;
+    const draw = async () => {
+      const p = await doc.getPage(n);
+      if (cancelled) return;
       const base = p.getViewport({ scale: 1 });
-      const css = Math.min(box.w / base.width, box.h / base.height) * zoom;
-      const sharp = Math.min(window.devicePixelRatio || 1, Math.sqrt(MAX_CANVAS_PIXELS / (base.width * base.height)) / css);
-      const viewport = p.getViewport({ scale: css * sharp });
-      c.width = Math.floor(viewport.width);
-      c.height = Math.floor(viewport.height);
-      c.style.width = `${Math.floor(base.width * css)}px`;
-      c.style.height = `${Math.floor(base.height * css)}px`;
-      task = p.render({ canvas: c, viewport });
-      task.promise.catch(() => {}); // cancelled when the page leaves the view mid-draw
-    });
+      setRatio(base.width / base.height);
+      const fit = Math.min(box.w / base.width, box.h / base.height);
+      const scale = Math.min(fit * resolution * (window.devicePixelRatio || 1),
+        Math.sqrt(MAX_CANVAS_PIXELS / (base.width * base.height)));
+      const viewport = p.getViewport({ scale });
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.floor(viewport.width));
+      canvas.height = Math.max(1, Math.floor(viewport.height));
+      canvas.style.width = "100%";
+      canvas.style.height = "100%";
+      task = p.render({ canvas, viewport });
+      await task.promise;
+      if (!cancelled) surface.current?.replaceChildren(canvas);
+    };
+    const timer = setTimeout(() => {
+      void draw().catch(() => {
+        if (!cancelled && surface.current && !surface.current.firstChild) {
+          surface.current.textContent = "Could not render this page. Use Download.";
+        }
+      });
+    }, surface.current?.firstChild ? PINCH_SETTLE_MS : 0);
     return () => {
       cancelled = true;
+      clearTimeout(timer);
       task?.cancel();
     };
-  }, [doc, n, box, zoom, near]);
+  }, [doc, n, box, resolution]);
 
   return (
-    // m-auto, not justify-center: a centred box wider than its slide would clip its left edge out of scroll reach.
-    <div className="flex h-full w-full shrink-0 snap-center overflow-auto">
-      <canvas ref={canvas} aria-label={`Page ${n}`} className="m-auto shrink-0 bg-white shadow-sm" />
+    <div className="m-auto shrink-0 overflow-clip shadow-sm" style={{ width: width * zoom, height: height * zoom }}>
+      <div ref={surface} role="img" aria-label={`Page ${n}`} className="origin-top-left bg-white"
+        style={{ width, height, transform: `scale(${zoom})` }} />
     </div>
   );
 }

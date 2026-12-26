@@ -526,6 +526,22 @@ export const projectUnit = pgTable(
   (t) => [primaryKey({ name: "project_unit_pkey", columns: [t.projectId, t.block, t.flat] })],
 );
 
+/** RERA-declared inventory categories and aggregate area. Kept separate from individual unit filings. */
+export const projectInventoryType = pgTable("project_inventory_type", {
+  projectId: integer("project_id").notNull().references(() => project.id, { onDelete: "cascade" }),
+  internalDevId: integer("internal_dev_id").notNull(),
+  developmentId: integer("development_id"),
+  rawType: text("raw_type").notNull(),
+  category: varchar("category"),
+  totalUnits: integer("total_units"),
+  bookedUnits: integer("booked_units"),
+  completedUnits: integer("completed_units"),
+  carpetAreaM2: area("carpet_area_m2"),
+  exclusiveAreaM2: area("exclusive_area_m2"),
+  terraceAreaM2: area("terrace_area_m2"),
+  fetchedAt: stamp("fetched_at").notNull().defaultNow(),
+}, (t) => [primaryKey({ name: "project_inventory_type_pkey", columns: [t.projectId, t.internalDevId] }), index("project_inventory_category_idx").on(t.category, t.projectId)]);
+
 /** GujRERA file ids for project photos: cover image first (sort 0), then per-block site photos. */
 export const projectPhoto = pgTable(
   "project_photo",

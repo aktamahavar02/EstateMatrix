@@ -4,6 +4,7 @@ import { and, asc, desc, eq, gt, inArray, type SQL, sql } from "drizzle-orm";
 
 import { classifyProjects, projectIdMatch } from "./classify-projects";
 import { PROPERTY_TYPES } from "./property-types";
+import { normalizeInventoryType, type UnitCategory } from "./inventory-types";
 import { gujreraFileUrl } from "./format";
 import { type ImageKind, imageUrl } from "./images";
 import { BEHIND_BAD } from "./health";
@@ -282,6 +283,10 @@ export async function saveDetail(
         t.projectUnit,
         d.units.map((x) => ({ projectId, ...x })),
       );
+    if (d.inventoryTypes.length) {
+      await tx.delete(t.projectInventoryType).where(eq(t.projectInventoryType.projectId, projectId));
+      await tx.insert(t.projectInventoryType).values(d.inventoryTypes.map((x) => ({ projectId, ...x, fetchedAt })));
+    }
     await replace(
       t.projectPhoto,
       d.photos.map((fileUid, i) => ({ projectId, fileUid, sortOrder: i })),
@@ -455,6 +460,14 @@ const PROBLEMS = sql`(
 function filterClauses(c: ProjectCriteria) {
   const clauses: { label: string; condition: SQL }[] = [];
   const add = (label: string, condition: SQL) => clauses.push({ label, condition });
+  if (c.unitCategories?.length) {
+    // A mixed-use development can match several categories. Keep one result per project.
+    const categories = sql.join(c.unitCategories.map((category) => sql`${category}`), sql`, `);
+    add("RERA inventory", sql`exists (
+      select 1 from project_inventory_type pit
+      where pit.project_id = p.id and pit.category in (${categories})
+    )`);
+  }
   if (c.propertyTypes?.length) {
     add("Property type", sql`p.property_types && array[${sql.join(c.propertyTypes.map((type) => sql`${type}`), sql`, `)}]::text[]`);
   }
@@ -1068,6 +1081,7 @@ export async function readDetail(
     perms,
     pros,
     units,
+    inventoryRows,
     photos,
     promoterRows,
   ] = await Promise.all([
@@ -1120,6 +1134,7 @@ export async function readDetail(
       .from(t.projectUnit)
       .where(eq(t.projectUnit.projectId, projectId))
       .orderBy(asc(t.projectUnit.id)),
+    db.select().from(t.projectInventoryType).where(eq(t.projectInventoryType.projectId, projectId)).orderBy(asc(t.projectInventoryType.internalDevId)),
     db
       .select()
       .from(t.projectPhoto)
@@ -1169,6 +1184,19 @@ export async function readDetail(
         address: x.address,
       }));
 
+  const inventoryTypes = inventoryRows.map((r) => ({ internalDevId:r.internalDevId, developmentId:r.developmentId, rawType:r.rawType, category:r.category as UnitCategory | null, total:r.totalUnits, booked:r.bookedUnits, completed:r.completedUnits, carpetM2:r.carpetAreaM2, exclusiveM2:r.exclusiveAreaM2, terraceM2:r.terraceAreaM2, fetchedAt:r.fetchedAt.toISOString() }));
+  const unitsWithTypes = units.map((u) => {
+    const usageCategory = normalizeInventoryType(u.usage);
+    if (usageCategory && usageCategory !== "residential" && usageCategory !== "commercial" && usageCategory !== "other")
+      return { ...u, category: usageCategory, categorySource: "unit" as const };
+    const sameUsage = units.filter((x) => (x.usage ?? "").trim().toLowerCase() === (u.usage ?? "").trim().toLowerCase());
+    const candidates = inventoryTypes.filter((i) => i.category && i.total === sameUsage.length &&
+      (i.carpetM2 == null || sameUsage.every((x) => x.carpetM2 != null) &&
+        Math.abs(sameUsage.reduce((sum, x) => sum + (x.carpetM2 ?? 0), 0) - i.carpetM2) <= Math.max(1, i.carpetM2 * 0.01)));
+    if (candidates.length === 1) return { ...u, category: candidates[0]!.category, categorySource: "inventory-match" as const };
+    if (usageCategory) return { ...u, category: usageCategory, categorySource: "unit" as const };
+    return { ...u, category: null, categorySource: "unknown" as const };
+  });
   return {
     fetchedAt: p.detailFetchedAt.toISOString(),
     status: p.status,
@@ -1355,10 +1383,13 @@ export async function readDetail(
       number: x.certNo,
       pdf: x.fileUid,
     })),
-    units: units.map((u) => ({
+    inventoryTypes,
+    units: unitsWithTypes.map((u) => ({
       block: u.block,
       flat: u.flat,
       usage: u.usage ?? "",
+      category: u.category,
+      categorySource: u.categorySource,
       carpet: u.carpetM2,
       extra: u.extraM2,
       booked: u.booked,

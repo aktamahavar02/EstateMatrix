@@ -1,3 +1,4 @@
+import type { UnitCategory } from "./inventory-types";
 import type { PropertyType } from "./property-types";
 
 /** DTOs shared by the server and the web app. Dates are ISO (YYYY-MM-DD) strings. */
@@ -91,6 +92,8 @@ export const MAX_RATE_PER_SQM = 538195;
 
 /** The sidebar's filters. A range matches when any of a project's units could fall inside it. */
 export type ProjectCriteria = {
+  /** Any selected unit category reported in GujRERA inventory, independent of the inferred property type. */
+  unitCategories?: UnitCategory[];
   propertyTypes?: PropertyType[];
   /** Empty means every type. */
   types: string[];
@@ -323,7 +326,24 @@ export type Filing = {
   form8: string | null;
 };
 export type DocLink = { label: string; uid: string };
+/** Aggregate GujRERA records for each filed inventory type, separate from unit-level bookings. */
+export type InventoryType = {
+  internalDevId: number;
+  developmentId: number | null;
+  rawType: string;
+  category: UnitCategory | null;
+  total: number | null;
+  booked: number | null;
+  completed: number | null;
+  carpetM2: number | null;
+  exclusiveM2: number | null;
+  terraceM2: number | null;
+  fetchedAt: string;
+};
+
 export type UnitRow = {
+  category?: UnitCategory | null;
+  categorySource?: "unit" | "inventory-match" | "unknown";
   block: string;
   flat: string;
   usage: string;
@@ -454,6 +474,7 @@ export type ProjectDetail = {
     number: string | null;
     pdf: string | null;
   }[];
+  inventoryTypes?: InventoryType[];
   units: UnitRow[];
   /** GujRERA file ids: cover image first, then per-block site photos. */
   photos: string[];

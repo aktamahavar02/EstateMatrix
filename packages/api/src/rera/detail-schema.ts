@@ -1,6 +1,7 @@
 import z from "zod";
 
 import type { DetailData } from "./detail-fetch";
+import { UNIT_CATEGORIES } from "./inventory-types";
 
 /**
  * Validates project detail submitted by a browser. The server cannot reach GujRERA to compare, so this
@@ -203,6 +204,7 @@ export const detailDataSchema = z.object({
       }),
     )
     .max(20000),
+  inventoryTypes: z.array(z.object({ internalDevId:int, developmentId:int.nullable(), rawType:text(), category:z.enum(UNIT_CATEGORIES).nullable(), total:int.nullable(), booked:int.nullable(), completed:int.nullable(), carpetM2:area.nullable(), exclusiveM2:area.nullable(), terraceM2:area.nullable() })).max(5000).default([]),
   photos: z.array(uid).max(500),
   inventory: z
     .object({

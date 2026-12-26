@@ -1,6 +1,7 @@
 import { gget, gpost, gujreraBlocked } from "./gujrera";
 import { fetchInventory } from "./list";
 import type { Inventory } from "./types";
+import { normalizeInventoryType } from "./inventory-types";
 
 type J = any;
 
@@ -165,6 +166,7 @@ export type DetailData = {
     booked: boolean;
     agreementDate: string | null;
   }[];
+  inventoryTypes: { internalDevId:number; developmentId:number|null; rawType:string; category: ReturnType<typeof normalizeInventoryType>; total:number|null; booked:number|null; completed:number|null; carpetM2:number|null; exclusiveM2:number|null; terraceM2:number|null }[];
   photos: string[];
   inventory: Inventory | null;
 };
@@ -174,6 +176,20 @@ const num = (v: J): number | null => {
   const n = Number(v);
   return Number.isFinite(n) ? n : null;
 };
+// A layout can span multiple registrations. Only use areas for this project.
+export function projectAreas(pd: Record<string, unknown>) {
+  const resolve = (primary: unknown, registered: unknown) => {
+    const value = num(primary);
+    if (value != null && value > 0) return value;
+    const fallback = num(registered);
+    return fallback != null && fallback > 0 ? fallback : value;
+  };
+  return {
+    landAreaM2: resolve(pd.totAreaOfLand, pd.totLandAreaForProjectUnderReg),
+    totalCarpetAreaM2: resolve(pd.totCarpetArea, pd.totCarpetAreaForProjectUnderReg),
+  };
+}
+
 const str = (v: J): string | null => (typeof v === "string" && v.trim() && v.trim() !== "NA" ? v.trim() : null);
 /** A whole, non-negative count; GujRERA sends them as numbers or strings. */
 const count = (v: J): number | null => {
@@ -397,6 +413,17 @@ export async function fetchDetail(id: number, coverUid: string | null): Promise<
       });
     }
   }
+  const inventoryTypes: DetailData["inventoryTypes"] = (d.dev ?? []).flatMap((developer: J) =>
+    (developer?.internalDev ?? []).flatMap((item: J) => {
+      const internalDevId = num(item.internalDevId);
+      const rawType = str(item.typeOfInventory);
+      if (internalDevId == null || !rawType) return [];
+      return [{ internalDevId, developmentId: num(item.projectDevelopmentId), rawType,
+        category: normalizeInventoryType(rawType), total: num(item.noOfInventory), booked: num(item.noOfInventoryBooked),
+        completed: num(item.noOfInventoryCompleted), carpetM2: num(item.carpetArea),
+        exclusiveM2: num(item.areaOfExclusive), terraceM2: num(item.areaOfExclusiveOpenTerrace) }];
+    }),
+  );
 
   const photos = [
     ...new Set([
@@ -612,10 +639,9 @@ export async function fetchDetail(id: number, coverUid: string | null): Promise<
       extendedEndDate: iso(qpr?.data?.endDateAsPerExtension),
       affordableHousing: qpr?.data?.affordableHousing ? qpr.data.affordableHousing === "YES" : null,
       blockCount: num(qpr?.data?.noOfBlocks),
-      landAreaM2: num(pd.totAreaOfLand),
+      ...projectAreas(pd),
       openAreaM2: num(pd.totOpenArea),
       coveredAreaM2: num(pd.totCoverdArea),
-      totalCarpetAreaM2: num(pd.totCarpetArea),
       coveredParking: num(pd.coveredParking),
       landCost: num(pd.costOfLand),
       estimatedCost: num(pd.estimatedCost),
@@ -693,6 +719,7 @@ export async function fetchDetail(id: number, coverUid: string | null): Promise<
       ...(d.agentlist ?? []).map((o: J) => prof("agent", o, "regNo", "address")),
     ],
     units,
+    inventoryTypes,
     photos,
     inventory: inv,
   };

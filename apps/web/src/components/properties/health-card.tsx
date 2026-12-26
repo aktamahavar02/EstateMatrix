@@ -36,15 +36,43 @@ export default function HealthCard({
   detail,
   locked,
   onOpenTab,
+  onViewAll,
+  compact,
   className,
 }: {
   basic: ProjectBasic;
   detail: ProjectDetail | null | undefined;
   locked: boolean;
-  onOpenTab: (tab: NonNullable<HealthCheck["tab"]>) => void;
   className?: string;
-}) {
+} & (
+  | { compact: true; onViewAll: () => void; onOpenTab?: never }
+  | { compact?: false; onViewAll?: never; onOpenTab: (tab: NonNullable<HealthCheck["tab"]>, key: HealthCheck["key"]) => void }
+)) {
   const checks = projectHealth(basic, detail, locked);
+  if (compact) {
+    const concerns = checks.filter((c) => c.state === "bad" || c.state === "warn");
+    const visible = concerns.length ? concerns : checks.filter((c) => c.state !== "locked");
+    return (
+      <Card className={className}>
+        <CardHeader>
+          <CardTitle>Things to know</CardTitle>
+          <CardDescription>{summaryLine(checks)}</CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col items-start gap-3">
+          {visible.slice(0, 3).map((c) => {
+            const { icon: Icon, tone } = LOOK[c.state];
+            return (
+              <div key={c.key} className="flex gap-2 text-sm">
+                <Icon aria-hidden className={cn("mt-0.5 size-4 shrink-0", tone)} />
+                <p><span className="font-medium">{c.label}. </span>{c.text}</p>
+              </div>
+            );
+          })}
+          <Button variant="outline" size="sm" onClick={onViewAll}>View all checks</Button>
+        </CardContent>
+      </Card>
+    );
+  }
   return (
     <Card className={className}>
       <CardHeader>
@@ -70,10 +98,10 @@ export default function HealthCard({
                     variant="link"
                     size="xs"
                     className="h-auto shrink-0 p-0 max-md:min-h-10"
-                    aria-label={`${c.label}: see ${TAB_NAME[c.tab]}`}
-                    onClick={() => onOpenTab(c.tab!)}
+                    aria-label={`${c.label}: see ${c.key === "filings" ? "filings" : TAB_NAME[c.tab]}`}
+                    onClick={() => onOpenTab(c.tab!, c.key)}
                   >
-                    See {TAB_NAME[c.tab]}
+                    {c.key === "filings" ? "See filings" : `See ${TAB_NAME[c.tab]}`}
                   </Button>
                 )}
               </li>

@@ -190,7 +190,7 @@ function Summary({ d }: { d: ProjectDetail }) {
       <Row label="Start" value={formatAsOf(d.start)} />
       <Row label="Completion" value={formatAsOf(d.end)} />
       {d.extendedEnd && <Row label="Extended to" value={formatAsOf(d.extendedEnd)} />}
-      <Row label="Land area" value={formatArea(d.land.total, "sqft")} />
+      <Row label="Total project land area" value={formatArea(d.land.total, "sqft")} />
       <Row label="Total project cost" value={inrCompact(d.cost.total)} />
       {d.blockCount != null && <Row label="Blocks" value={String(d.blockCount)} />}
       {d.coveredParking != null && <Row label="Covered parking" value={String(d.coveredParking)} />}

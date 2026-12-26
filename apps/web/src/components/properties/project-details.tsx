@@ -3,6 +3,7 @@ import { DetailBreadcrumb } from "../detail-breadcrumb";
 import { Spinner } from "@niveshghar/ui/components/spinner";
 import { Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious, type CarouselApi } from "@niveshghar/ui/components/carousel";
 import { PropertyTypeBadges } from "./property-type-badges";
+import { Alert, AlertDescription } from "@niveshghar/ui/components/alert";
 import { Badge } from "@niveshghar/ui/components/badge";
 import { Button } from "@niveshghar/ui/components/button";
 import {
@@ -41,13 +42,21 @@ import { useQuery } from "@tanstack/react-query";
 import {
   ArrowLeftIcon,
   CopyIcon,
+  FileTextIcon,
+  CalendarDaysIcon,
+  ClipboardCheckIcon,
+  HardHatIcon,
+  IndianRupeeIcon,
+  RulerIcon,
+  Building2Icon,
+  type LucideIcon,
   ExpandIcon,
   MapPinIcon,
   NavigationIcon,
 } from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { useBack } from "@/lib/back";
@@ -57,6 +66,7 @@ import { trpc } from "@/utils/trpc";
 import {
   colorFor,
   formatAsOf,
+  formatArea,
   hasLocation,
   inrCompact,
   monthsSince,
@@ -69,20 +79,19 @@ import {
 } from "./constants";
 import { fmtDate, type ProjectDetail } from "./detail";
 import {
-  BankCard,
-  BrochureCard,
-  PapersTab,
   CardSkeleton,
   DocumentsTab,
   LoginPrompt,
-  ProgressTab,
-  PromotersTab,
+  UnitsTab,
   ContactCard,
   SummaryExtras,
   useDetail,
 } from "./detail-tabs";
 import NearbyCard from "./nearby-card";
-import { TrackRecordTab } from "./track-record-tab";
+import type { UnitCategory } from "@niveshghar/api/rera/inventory-types";
+import { withUnitCategory } from "./units/inventory-summary";
+import { InventoryBreakdown } from "./inventory-breakdown";
+import { InsightsTab } from "./insights-tab";
 import { Photo } from "./photo";
 import { photoUrl } from "./photos";
 import TrackRecordCard from "@/components/developers/track-record-card";
@@ -94,7 +103,7 @@ import HealthCard from "./health-card";
 import SaveButton from "./save-button";
 import TypeDot from "./type-dot";
 import { DetailColumns } from "./detail-columns";
-import { SalesVelocity } from "./sales-velocity";
+
 import { rememberProject } from "./recent";
 import { useAreaUnit } from "./use-area-unit";
 import type { Inventory, ProjectBasic, Property } from "./types";
@@ -127,10 +136,33 @@ function Row({
   );
 }
 
+// Keep the filing date attached to the quarterly figures only. A unit list can cover fewer blocks.
+function unitSnapshot(units: ProjectDetail["units"]): Inventory | undefined {
+  if (!units.length) return undefined;
+  const blocks = new Map<string, Inventory["blocks"][number]>();
+  let booked = 0;
+  for (const u of units) {
+    const b = blocks.get(u.block) ?? { name: u.block, booked: 0, unbooked: 0 };
+    if (u.booked) {
+      b.booked++;
+      booked++;
+    } else b.unbooked++;
+    blocks.set(u.block, b);
+  }
+  return { total: units.length, booked, unbooked: units.length - booked, asOf: null, blocks: [...blocks.values()] };
+}
+
 /** Some projects have hundreds of blocks: past this many, the rest wait behind a button. */
 const BLOCKS_SHOWN = 8;
 
-function UnitsCard({ inv }: { inv: Inventory | undefined }) {
+function UnitsCard({ inv, quarterly, detail, onOpen }: {
+  quarterly: ProjectBasic["inventory"];
+  inv: Inventory | undefined;
+  detail: ProjectDetail | null | undefined;
+  onOpen: () => void;
+}) {
+  const unit = useAreaUnit();
+  const preview = detail?.units.filter((u) => !u.booked).slice(0, 3) ?? [];
   const [allBlocks, setAllBlocks] = useState(false);
   // A filing with no units would read "0% booked · 0 of 0 units".
   if (!inv || inv.total === 0) {
@@ -146,6 +178,7 @@ function UnitsCard({ inv }: { inv: Inventory | undefined }) {
       </Card>
     );
   }
+  const differs = quarterly && inv !== quarterly && (inv.total !== quarterly.total || inv.booked !== quarterly.booked);
   const sold = soldPercent(inv) ?? 0;
   const age = inv.asOf ? monthsSince(inv.asOf) : null;
   const stale = age != null && age >= STALE_AFTER_MONTHS;
@@ -159,8 +192,10 @@ function UnitsCard({ inv }: { inv: Inventory | undefined }) {
       <CardHeader>
         <CardTitle>Units</CardTitle>
         <CardDescription className="flex flex-wrap items-center gap-1.5">
-          {inv.asOf
-            ? `Updated on RERA: ${formatAsOf(inv.asOf)}`
+          {inv !== quarterly && detail
+            ? `Individual records retrieved ${fmtDate(detail.fetchedAt)}`
+            : inv.asOf
+            ? `Quarterly filing: ${formatAsOf(inv.asOf)}`
             : "Update date not available"}
           {stale && (
             <Badge variant="destructive">{Math.floor(age! / 12)}+ yr old</Badge>
@@ -170,12 +205,32 @@ function UnitsCard({ inv }: { inv: Inventory | undefined }) {
       <CardContent className="flex flex-col gap-4">
         <MetricBar metric="bookings" label="Booked" value={sold}
           caption={`${sold}% · ${inv.booked.toLocaleString("en-IN")} of ${inv.total.toLocaleString("en-IN")} units`}
-          detail={`${inv.booked.toLocaleString("en-IN")} booked · ${inv.unbooked.toLocaleString("en-IN")} available`} />
+          detail={`${inv.booked.toLocaleString("en-IN")} booked · ${inv.unbooked.toLocaleString("en-IN")} unbooked`} />
         <dl className="grid grid-cols-3 gap-4">
           <Row label="Total">{inv.total}</Row>
-          <Row label="Booked">{inv.booked}</Row>
-          <Row label="Unbooked">{inv.unbooked}</Row>
+          <Row label="Booked"><span className="inline-block size-2 bg-(--chart-bookings)" /> {inv.booked}</Row>
+          <Row label="Unbooked"><span className="inline-block size-2 bg-success" /> {inv.unbooked}</Row>
         </dl>
+        {differs && (
+          <Alert className="border-warning/40 bg-warning/5">
+            <AlertDescription>
+              The quarterly filing{quarterly.asOf ? ` dated ${formatAsOf(quarterly.asOf)}` : ""} reports {quarterly.booked} of {quarterly.total} booked.
+              The individual records above differ. Confirm availability with the developer.
+            </AlertDescription>
+          </Alert>
+        )}
+        {preview.length > 0 && (
+          <div className="flex flex-col gap-2">
+            <h3 className="text-xs text-muted-foreground">Unbooked units · carpet area</h3>
+            {preview.map((u) => (
+              <div key={JSON.stringify([u.block, u.flat])} className="flex justify-between gap-3 text-sm">
+                <span className="min-w-0 break-words">{[u.block, u.flat].filter(Boolean).join(" · ")}</span>
+                <span className="shrink-0 tabular-nums">{formatArea(u.carpet, unit)}</span>
+              </div>
+            ))}
+          </div>
+        )}
+        <Button variant="outline" onClick={onOpen}>View individual units</Button>
         {inv.blocks.length > 1 && (
           <>
             <Separator />
@@ -185,7 +240,7 @@ function UnitsCard({ inv }: { inv: Inventory | undefined }) {
                   key={b.name}
                   className="flex items-center justify-between gap-2"
                 >
-                  <span className="text-muted-foreground">Block {b.name}</span>
+                  <span className="text-muted-foreground">{/^block\b/i.test(b.name) ? b.name : `Block ${b.name}`}</span>
                   <span className="tabular-nums">
                     {b.booked} booked · {b.unbooked} unbooked
                   </span>
@@ -207,10 +262,7 @@ function UnitsCard({ inv }: { inv: Inventory | undefined }) {
             )}
           </>
         )}
-        <p className="text-xs text-muted-foreground">
-          Booked units as reported by the promoter in their latest quarterly
-          filing on GujRERA. Not live sales data.
-        </p>
+        {!differs && <p className="text-xs text-muted-foreground">Confirm current availability with the developer.</p>}
       </CardContent>
     </Card>
   );
@@ -419,12 +471,16 @@ function Hero({
 }
 
 function Fact({
+  icon: Icon,
+  tone,
   label,
   value,
   hint,
   badge,
   primary,
 }: {
+  icon: LucideIcon;
+  tone: string;
   label: string;
   value: string;
   hint?: string;
@@ -433,7 +489,10 @@ function Fact({
 }) {
   return (
     <div className="flex min-w-0 flex-col gap-1">
-      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
+        <Icon aria-hidden className={cn("size-4", tone)} />
+        {label}
+      </dt>
       <dd
         className={cn(
           "text-sm font-semibold tabular-nums",
@@ -449,7 +508,7 @@ function Fact({
 }
 
 /** The six numbers a buyer checks first. */
-function KeyFacts({ basic }: { basic: ProjectBasic }) {
+function KeyFacts({ basic, snapshot }: { basic: ProjectBasic; snapshot?: Inventory }) {
   const unit = useAreaUnit();
   const { project: p, possession, progress, inventory: inv } = basic;
   const { short } = AREA_UNIT_INFO[unit];
@@ -461,7 +520,8 @@ function KeyFacts({ basic }: { basic: ProjectBasic }) {
   const built = progress?.overall ?? null;
   const elapsed = progress?.timeElapsed ?? null;
   const ahead = built != null && elapsed != null ? built >= elapsed : null;
-  const sold = soldPercent(inv ?? undefined);
+  const counts = snapshot ?? inv;
+  const sold = soldPercent(counts);
   const overdue = !!inv?.asOf && monthsSince(inv.asOf) >= OVERDUE_AFTER_MONTHS;
 
   return (
@@ -469,7 +529,7 @@ function KeyFacts({ basic }: { basic: ProjectBasic }) {
       <CardContent>
         <dl className={FACTS_GRID}>
           <Fact
-            label="Price"
+            icon={IndianRupeeIcon} tone="text-(--chart-fees)" label="Price"
             primary
             value={
               cost1 === cost2
@@ -482,9 +542,9 @@ function KeyFacts({ basic }: { basic: ProjectBasic }) {
                 : undefined
             }
           />
-          <Fact label="Unit size" value={size} />
+          <Fact icon={RulerIcon} tone="text-(--chart-expenditure)" label="Unit size" value={size} />
           <Fact
-            label="Possession"
+            icon={CalendarDaysIcon} tone="text-(--chart-interest)" label="Possession"
             value={possession ? fmtDate(possession.date) : "—"}
             hint={possession ? "RERA deadline" : undefined}
             badge={
@@ -494,28 +554,28 @@ function KeyFacts({ basic }: { basic: ProjectBasic }) {
             }
           />
           <Fact
-            label="Construction"
+            icon={HardHatIcon} tone="text-(--chart-construction)" label="Construction"
             value={built != null ? `${Math.round(built * 10) / 10}%` : "—"}
             hint={built == null ? "Not available yet" : undefined}
             badge={
               ahead == null ? undefined : (
-                <Badge variant={ahead ? "secondary" : "destructive"}>
+                <Badge variant={ahead ? "success" : "destructive"}>
                   {ahead ? "On schedule" : "Behind schedule"}
                 </Badge>
               )
             }
           />
           <Fact
-            label="Booked"
+            icon={Building2Icon} tone="text-(--chart-bookings)" label="Booked"
             value={sold != null ? `${sold}%` : "—"}
             hint={
-              inv && sold != null
-                ? `${inv.booked} of ${inv.total} units`
+              counts && sold != null
+                ? `${counts.booked} of ${counts.total} ${snapshot ? "unit records" : "units"}`
                 : undefined
             }
           />
           <Fact
-            label="RERA update"
+            icon={ClipboardCheckIcon} tone="text-(--chart-principal)" label="RERA update"
             value={inv?.asOf ? formatAsOf(inv.asOf) : "—"}
             badge={
               overdue ? (
@@ -573,14 +633,29 @@ function RegNumber({ regNo }: { regNo: string }) {
   );
 }
 
-const TABS = ["summary", "brochure", "progress", "cost", "promoters", "track", "papers", "documents"];
+const TABS = ["overview", "units", "cost", "insights", "documents"] as const;
+
+function projectTab(section: string | null) {
+  if (section && ["progress", "promoters", "track", "compliance"].includes(section)) return "insights";
+  if (section && ["brochure", "papers", "layout", "registration"].includes(section)) return "documents";
+  return TABS.find((tab) => tab === section) ?? "overview";
+}
+
+const FEATURED_DOCS = [
+  ["Brochure", "brochure", "Brochure"],
+  ["Approved layout plan", "layout", "Layout plan"],
+  ["Registration certificate", "registration", "RERA certificate"],
+] as const;
 
 function Loaded({ basic, initialTab }: { basic: ProjectBasic; initialTab: string | null }) {
   const back = useBack("/projects");
   const p = basic.project;
   useEffect(() => rememberProject(p.id), [p.id]);
   const color = colorFor(p.projectType);
-  const { auth, detail, refreshing, refreshFailed, retry } = useDetail(p);
+  const { auth, detail: savedDetail, refreshing, refreshFailed, retry } = useDetail(p);
+  const detail = useMemo(() => savedDetail ? {
+    ...savedDetail, units: savedDetail.units.map(withUnitCategory),
+  } : savedDetail, [savedDetail]);
   // Big projects mean hundreds of GujRERA requests, so say why it is taking a while.
   const [slow, setSlow] = useState(false);
   useEffect(() => {
@@ -590,11 +665,23 @@ function Loaded({ basic, initialTab }: { basic: ProjectBasic; initialTab: string
   }, [refreshing]);
   const preferredUnit = useAreaUnit();
   const locked = auth === "signed-out";
-  const [tab, setTabState] = useState(initialTab && TABS.includes(initialTab) ? initialTab : "summary");
-  // In the URL, so a refresh or a shared link opens the same tab.
+  const snapshot = useMemo(() => detail ? unitSnapshot(detail.units) : undefined, [detail]);
+  const [section, setSection] = useState(initialTab);
+  const tab = projectTab(section);
+  const [unitCategory, setUnitCategory] = useState<UnitCategory>();
+  const [unitArea, setUnitArea] = useState<number | null>(null);
+  const featured = detail ? FEATURED_DOCS.filter(([label]) => detail.docs.some((doc) => doc.label === label && doc.uid)) : [];
   const setTab = (next: string) => {
-    setTabState(next);
-    replaceParams({ tab: next === "summary" ? null : next });
+    if (next !== "units") setUnitCategory(undefined);
+    setSection(next);
+    replaceParams({ tab: next === "overview" ? null : next });
+  };
+  const openSection = (next: string) => {
+    setTab(next);
+    requestAnimationFrame(() => {
+      tabList.current?.querySelector<HTMLElement>("[data-active]")?.focus({ preventScroll: true });
+      tabList.current?.scrollIntoView({ block: "start" });
+    });
   };
   // On a phone the tab list scrolls sideways: keep the open tab in view, and fade an edge that has more tabs past it.
   const tabList = useRef<HTMLDivElement>(null);
@@ -701,105 +788,74 @@ function Loaded({ basic, initialTab }: { basic: ProjectBasic; initialTab: string
       )}
 
       <Tabs value={tab} onValueChange={setTab} className="gap-0">
-        {/* Six tabs do not fit a phone: the list scrolls sideways instead of squeezing the labels. */}
+        {/* The tabs do not fit a phone: the list scrolls sideways instead of squeezing the labels. */}
         <TabsList
           ref={tabList}
           onScroll={measureTabs}
           style={{ maskImage: tabFade }}
-          className="w-full justify-start overflow-x-auto [scrollbar-width:none] sm:w-fit sm:max-w-full max-md:group-data-horizontal/tabs:h-12"
+          aria-label="Project details"
+          className="w-full scroll-mt-16 justify-start overflow-x-auto [scrollbar-width:none] sm:w-fit sm:max-w-full max-md:group-data-horizontal/tabs:h-12"
         >
-          <TabsTrigger value="summary">Summary</TabsTrigger>
-          <TabsTrigger value="brochure">Brochure</TabsTrigger>
-          <TabsTrigger value="progress">
-            <span className="sm:hidden">Progress</span>
-            <span className="max-sm:hidden">Progress & RERA</span>
-          </TabsTrigger>
-          <TabsTrigger value="cost">Cost</TabsTrigger>
-          <TabsTrigger value="promoters">Promoters</TabsTrigger>
-          <TabsTrigger value="track">
-            <span className="sm:hidden">Record</span>
-            <span className="max-sm:hidden">Track record</span>
-          </TabsTrigger>
-          <TabsTrigger value="papers">
-            <span className="sm:hidden">Plans</span>
-            <span className="max-sm:hidden">Plans & papers</span>
-          </TabsTrigger>
-          <TabsTrigger value="documents">Documents</TabsTrigger>
+          {TABS.map((name) => (
+            <TabsTrigger key={name} value={name} className="max-sm:px-1.5">
+              {name[0]!.toUpperCase() + name.slice(1)}
+            </TabsTrigger>
+          ))}
         </TabsList>
-        <TabsContent value="summary" className={PANEL}>
+        <TabsContent value="overview" className={PANEL}>
+          <KeyFacts basic={basic} snapshot={snapshot} />
           <Hero
             basic={basic}
             detail={detail}
             photosPending={auth !== "signed-out" && detail === undefined}
             loc={loc}
           />
-          <KeyFacts basic={basic} />
-          <HealthCard
-            className="lg:col-span-2"
-            basic={basic}
-            detail={detail}
-            locked={locked}
-            onOpenTab={setTab}
-          />
+          <HealthCard basic={basic} detail={detail} compact locked={locked} onViewAll={() => openSection("insights")} />
+          <UnitsCard inv={snapshot ?? basic.inventory ?? undefined} quarterly={basic.inventory} detail={detail} onOpen={() => openSection("units")} />
+          {!locked && detail && (
+            <InventoryBreakdown detail={detail} onSelect={(category) => {
+              setUnitCategory(category);
+              openSection("units");
+            }} />
+          )}
           <DetailColumns>
-            <CostPreview basic={basic} onOpen={() => setTab("cost")} />
-            <UnitsCard inv={basic.inventory ?? undefined} />
             {locked ? <LoginPrompt /> : <SummaryExtras d={detail} />}
+            <CostPreview basic={basic} onOpen={() => openSection("cost")} />
             {basic.promoterId && (
-              <TrackRecordCard promoterId={basic.promoterId} onOpenTab={() => setTab("track")} />
+              <TrackRecordCard promoterId={basic.promoterId} onOpenTab={() => openSection("track")} />
             )}
             {!locked && <ContactCard d={detail} />}
           </DetailColumns>
-
           {loc && <NearbyCard id={p.id} point={loc} />}
-
-          <p className="text-xs text-muted-foreground lg:col-span-2">
-            Source: Gujarat RERA public portal
-          </p>
+          {featured.length > 0 && (
+            <section className="flex flex-wrap items-center gap-2 border-t pt-4 lg:col-span-2">
+              <h2 className="mr-2 text-sm font-medium">Key documents</h2>
+              {featured.map(([label, target, name]) => (
+                <Button key={label} variant="outline" onClick={() => openSection(target)}>
+                  <FileTextIcon data-icon="inline-start" />{name}
+                </Button>
+              ))}
+            </section>
+          )}
+          <p className="text-xs text-muted-foreground lg:col-span-2">Source: Gujarat RERA public portal</p>
         </TabsContent>
-        <TabsContent value="brochure" className={PANEL}>
-          <BrochureCard d={detail} locked={locked} />
-        </TabsContent>
-        <TabsContent value="progress" className={PANEL}>
-          {locked ? (
-            <>
-              <LoginPrompt className="lg:col-span-2" />
-              <SalesVelocity basic={basic} />
-            </>
-          ) : (
-            <ProgressTab d={detail} p={p} sales={<SalesVelocity basic={basic} />} />
+        <TabsContent value="units" className="pt-4">
+          {locked ? <LoginPrompt /> : (
+            <UnitsTab d={detail} initialCategory={unitCategory} onCalculate={(area) => {
+              setUnitArea(area);
+              openSection("cost");
+            }} />
           )}
         </TabsContent>
-        <TabsContent value="cost" className={PANEL}>
-          <CostCard className="lg:col-span-2" basic={basic} defaultUnit={preferredUnit} />
+        <TabsContent value="cost" className="pt-4">
+          <CostCard basic={basic} defaultUnit={preferredUnit} initialAreaM2={locked ? null : unitArea} />
         </TabsContent>
-        <TabsContent value="promoters" className={PANEL}>
-          {locked ? <LoginPrompt className="lg:col-span-2" /> : <PromotersTab d={detail} />}
-        </TabsContent>
-        <TabsContent value="track" className={PANEL}>
-          {locked ? (
-            <LoginPrompt
-              className="lg:col-span-2"
-              description="GujRERA's track record of this developer, its partners and their other projects is available after you log in."
-            />
-          ) : (
-            <TrackRecordTab promoterId={basic.promoterId} ready={auth === "signed-in"} />
-          )}
-        </TabsContent>
-        <TabsContent value="papers" className={PANEL}>
-          {locked ? (
-            <LoginPrompt
-              className="lg:col-span-2"
-              description="Approved plans, specification, sale agreement, layout plan, title papers and BU permissions are available after you log in."
-            />
-          ) : (
-            <PapersTab d={detail} />
-          )}
+        <TabsContent value="insights" className="pt-4">
+          <InsightsTab key={section} basic={basic} detail={detail} auth={auth} initialSection={section} />
         </TabsContent>
         <TabsContent value="documents" className={PANEL}>
-          {locked ? <LoginPrompt /> : <DocumentsTab d={detail} />}
+          {locked ? <LoginPrompt /> : <DocumentsTab key={section} d={detail} initialSection={section} />}
           <RegistrationCard basic={basic} />
-          {!locked && detail && <BankCard d={detail} />}
         </TabsContent>
       </Tabs>
       {/* Keep the calculator’s right-aligned amounts clear of floating controls. */}

@@ -1,3 +1,4 @@
+import { UNIT_CATEGORIES } from "@niveshghar/api/rera/inventory-types";
 import { PROPERTY_TYPES } from "@niveshghar/api/rera/property-types";
 import { type SortKey, sortOptions, TYPE_ORDER } from "./constants";
 import { EMPTY_FILTERS, type FilterState } from "./filters";
@@ -7,7 +8,7 @@ import { EMPTY_FILTERS, type FilterState } from "./filters";
  * of them is followed exactly, with everything it leaves out at the default; with none named, the filters
  * remembered in this browser apply, and are written into the URL so the page can be shared as seen.
  */
-const KEYS = ["property", "type", "area", "budget", "size", "units", "unit", "by", "hide", "sort"] as const;
+const KEYS = ["inventory", "property", "type", "area", "budget", "size", "units", "unit", "by", "hide", "sort"] as const;
 const SORTS = new Set<string>(sortOptions("sqm").map((o) => o.value));
 const HIDE = { booked: "hideFullyBooked", old: "recentOnly", problems: "hideProblems" } as const;
 
@@ -27,6 +28,7 @@ export function readUrlFilters(
   p: Pick<URLSearchParams, "get" | "has">,
 ): { filters: FilterState; sort: SortKey } {
   if (!KEYS.some((k) => p.has(k))) return remembered;
+  const inventory = (p.get("inventory") ?? "").split(",").map((value) => value.trim().toLowerCase());
   const properties = (p.get("property") ?? "").split(",").map((t) => t === "bungalow" ? "villa" : t);
   const budget = range(p.get("budget"));
   const size = range(p.get("size"));
@@ -38,6 +40,7 @@ export function readUrlFilters(
   return {
     filters: {
       ...EMPTY_FILTERS,
+      unitCategories: UNIT_CATEGORIES.filter((type) => inventory.includes(type)),
       propertyTypes: PROPERTY_TYPES.filter((type) => properties.includes(type)),
       types: (p.get("type") ?? "").split(",").filter((t) => TYPE_ORDER.includes(t)),
       budgetMin: budget.min,
@@ -60,6 +63,7 @@ export function readUrlFilters(
 export function filterParams(f: FilterState, sort: SortKey): Record<(typeof KEYS)[number], string | null> {
   const size = rangeText(f.sizeMin, f.sizeMax);
   return {
+    inventory: f.unitCategories.join(",") || null,
     property: f.propertyTypes.join(",") || null,
     type: f.types.length ? f.types.join(",") : null,
     area: f.areas.length ? f.areas.join(",") : null,
