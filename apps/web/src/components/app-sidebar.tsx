@@ -42,6 +42,7 @@ export const NAV: readonly { href: Route; label: string; icon: Icon }[] = [
 export const MORE_NAV: readonly { href: Route; label: string; icon: Icon }[] = [
   { href: "/shortlist", label: "Recently viewed", icon: ClockCounterClockwiseIcon },
   { href: "/developers", label: "Developers", icon: BuildingsIcon },
+  { href: "/complaints", label: "RERA complaints", icon: ScalesIcon },
   { href: "/calculator", label: "Cost calculator", icon: CalculatorIcon },
 ];
 
@@ -55,10 +56,7 @@ export const isNavActive = (href: string, pathname: string) =>
 export const isLanding = (pathname: string) => pathname === "/";
 
 /** From the README roadmap. Shown disabled until they exist. */
-const COMING_SOON = [
-  { label: "Legal cases", icon: ScalesIcon },
-  { label: "Alerts", icon: BellIcon },
-];
+const COMING_SOON = [{ label: "Alerts", icon: BellIcon }];
 
 export default function AppSidebar() {
   const pathname = usePathname();

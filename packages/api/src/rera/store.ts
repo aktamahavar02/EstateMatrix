@@ -351,7 +351,7 @@ type Scope = { where: SQL; rank: SQL | null; closeMatch: boolean };
  * order and ignoring punctuation and case ("shela west" finds "West Gate, Shela"). Best matches come first.
  * When nothing matches and pg_trgm is installed, it falls back to the closest spellings (`closeMatch`).
  */
-async function resolveScope(
+export async function resolveScope(
   input: Pick<SearchInput, "bbox" | "query">,
 ): Promise<Scope> {
   const query = input.query?.trim();

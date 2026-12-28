@@ -143,6 +143,35 @@ export type TrackCount = { total: number; unknown: number };
 
 export type LinkedTrackProject = TrackProject & { people: { name: string; role: TrackPersonRole }[] };
 
+/** What the RERA complaints list can be narrowed to. */
+export const COMPLAINT_KINDS = ["all", "complaints", "actions", "penalties"] as const;
+export type ComplaintKind = (typeof COMPLAINT_KINDS)[number];
+
+/** One project on the RERA complaints list. */
+export type ProjectComplaints = {
+  /** GujRERA projRegId. */
+  id: number;
+  name: string;
+  regNo: string;
+  promoterName: string | null;
+  address: string | null;
+  district: string | null;
+  /** Its open complaints, open authority actions and penalty notices, worded as on the track record: render these. */
+  flags: TrackFlag[];
+  /** When the project's record was fetched from GujRERA. */
+  fetchedAt: string;
+};
+
+export type ComplaintListPage = {
+  items: ProjectComplaints[];
+  total: number;
+  nextOffset: number | null;
+  /** Nothing matched the search as typed: these are the closest spellings. */
+  closeMatch: boolean;
+  /** Of `projects` in our list, `saved` have a track record saved. The others can never appear here. */
+  coverage: { saved: number; projects: number };
+};
+
 /** GujRERA's "Promoter Track Records" for one promoter. Login-only: it names partners and directors. */
 export type PromoterTrackRecord = {
   promoter: { id: number; name: string; type: string | null; district: string | null; status: string | null };

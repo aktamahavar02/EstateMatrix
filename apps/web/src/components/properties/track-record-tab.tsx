@@ -29,6 +29,7 @@ import type { Route } from "next";
 import Link from "next/link";
 import { useState } from "react";
 
+import { TrackFlags } from "@/components/developers/track-flags";
 import TrackRecordCard from "@/components/developers/track-record-card";
 import { trpc } from "@/utils/trpc";
 
@@ -321,21 +322,7 @@ function ProjectRow({ x, owner, people }: { x: TrackProject; owner?: boolean; pe
           </p>
         )}
         {chips.length > 0 && (
-          <span className="flex flex-wrap gap-1.5 pt-0.5">
-            {chips.map((c) => (
-              <Badge
-                key={c.text}
-                variant={c.tone === "problem" ? "destructive" : "outline"}
-                className={cn(
-                  "h-auto whitespace-normal text-left",
-                  c.tone === "watch" && "border-warning/40 text-warning",
-                  c.tone === "unknown" && "text-muted-foreground",
-                )}
-              >
-                {c.text}
-              </Badge>
-            ))}
-          </span>
+          <TrackFlags flags={chips} />
         )}
         {clean && <p className="text-xs text-muted-foreground">GujRERA lists no complaints, authority actions or penalty notices</p>}
         {closed.length > 0 && <p className="text-xs text-muted-foreground">{closed.join(" · ")}</p>}
