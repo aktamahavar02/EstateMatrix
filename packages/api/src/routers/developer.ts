@@ -2,9 +2,10 @@ import { TRPCError } from "@trpc/server";
 import z from "zod";
 
 import { protectedProcedure, publicProcedure, router } from "../index";
+import { readComplaints } from "../developer/complaints";
 import { readDeveloper, readDeveloperList, readDeveloperRecords } from "../developer/store";
 import { readTrackRecord } from "../developer/track";
-import { DEVELOPER_SORTS } from "../developer/types";
+import { COMPLAINT_KINDS, DEVELOPER_SORTS } from "../developer/types";
 
 /** At most this many developers side by side. */
 export const MAX_COMPARED_DEVELOPERS = 3;
@@ -13,7 +14,8 @@ const developerId = z.number().int().positive();
 
 /**
  * Public, like project search: everything here comes from GujRERA's public registry. Except `trackRecord`:
- * it names partners and directors next to other firms' projects, so it is login-only like `rera.detail`.
+ * it names partners and directors next to other firms' projects, so it is login-only like `rera.detail`; and
+ * `complaints`, which lists named firms by the cases against them.
  */
 export const developerRouter = router({
   list: publicProcedure
@@ -40,4 +42,15 @@ export const developerRouter = router({
   trackRecord: protectedProcedure
     .input(z.object({ id: developerId }))
     .query(({ input }) => readTrackRecord(input.id)),
+
+  /** Projects with open RERA complaints, open authority actions or penalty notices, from the saved track records. */
+  complaints: protectedProcedure
+    .input(
+      z.object({
+        query: z.string().max(100).optional(),
+        kind: z.enum(COMPLAINT_KINDS),
+        cursor: z.number().int().min(0).max(100_000).optional(),
+      }),
+    )
+    .query(({ input }) => readComplaints({ query: input.query, kind: input.kind, offset: input.cursor ?? 0 })),
 });

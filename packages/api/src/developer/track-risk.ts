@@ -36,7 +36,55 @@ type Track = Pick<
   | "penaltyNotices"
   | "penaltyAmount"
 >;
+/** The columns about complaints, authority actions and penalty notices. */
+type CaseColumns = Pick<
+  Track,
+  | "complaints"
+  | "gujreraComplaintCount"
+  | "openComplaints"
+  | "authorityActions"
+  | "openAuthorityActions"
+  | "penaltyNotices"
+  | "penaltyAmount"
+>;
 export type Ours = { extendedEnd: string | null; hasDetail: boolean; overdue: number };
+
+/**
+ * GujRERA counts more cases than it lists: the unlisted ones may be open, so the listed open counts are only a
+ * lower bound. A listed open case is still a problem ("at least").
+ */
+function listing(track: CaseColumns) {
+  const { complaints, authorityActions, gujreraComplaintCount: counted } = track;
+  const listed = (complaints ?? 0) + (authorityActions ?? 0);
+  const short = counted != null && complaints != null && authorityActions != null && counted > listed;
+  return { listed, counted, short };
+}
+
+/**
+ * What a saved record says about complaints, authority actions and penalty notices, worst tone first. The one
+ * wording for these, on the track record and on the RERA complaints list.
+ */
+export function caseFlags(track: CaseColumns): TrackFlag[] {
+  const { complaints, openComplaints, authorityActions, openAuthorityActions, penaltyNotices, penaltyAmount } = track;
+  const { listed, counted, short } = listing(track);
+  const of = (n: number | null) => (short ? `${n} listed; GujRERA counts ${counted} cases, lists ${listed}` : `${n} in all`);
+
+  const flags: TrackFlag[] = [];
+  const add = (tone: TrackFlag["tone"], text: string) => flags.push({ tone, text });
+  if (openComplaints) add("problem", `${short ? "At least " : ""}${plural(openComplaints, "open complaint")} (${of(complaints)})`);
+  if (openAuthorityActions)
+    add("problem", `${short ? "At least " : ""}${plural(openAuthorityActions, "open authority action")} (${of(authorityActions)})`);
+  if (penaltyNotices) {
+    const amount =
+      penaltyAmount == null ? " (amount not known)" : penaltyAmount > 0 ? ` (₹${penaltyAmount.toLocaleString("en-IN")})` : "";
+    add("watch", `${plural(penaltyNotices, "penalty notice")}${amount}`);
+  }
+  if (complaints == null) add("unknown", "Complaints not known");
+  if (authorityActions == null) add("unknown", "Authority actions not known");
+  if (short && !openComplaints && !openAuthorityActions)
+    add("unknown", `Open complaints not known (GujRERA counts ${counted} cases, lists ${listed})`);
+  return flags;
+}
 
 /**
  * One project with GujRERA's summary, our own overdue count, and its risk. Exported so the fetch script can show
@@ -73,29 +121,20 @@ export function trackProject(
   const penaltyNotices = track?.penaltyNotices ?? null;
   const penaltyAmount = track?.penaltyAmount ?? null;
   const notSubmitted = endReport != null && !endReport.submitted;
-  // GujRERA counts more cases than it lists: the unlisted ones may be open, so the listed open counts are only a
-  // lower bound. Sent as not known; a listed open case is still a problem ("at least").
-  const listed = (complaints ?? 0) + (authorityActions ?? 0);
-  const gujreraCount = track?.gujreraComplaintCount ?? null;
-  const short = gujreraCount != null && complaints != null && authorityActions != null && gujreraCount > listed;
-  const of = (n: number | null) => (short ? `${n} listed; GujRERA counts ${gujreraCount} cases, lists ${listed}` : `${n} in all`);
-  const listedOpen = track?.openComplaints ?? null;
-  const listedOpenActions = track?.openAuthorityActions ?? null;
+  // The open counts are then sent as not known; the flags still give the listed ones.
+  const short = track ? listing(track).short : false;
+  const cases = track ? caseFlags(track) : [];
 
   const flags: TrackFlag[] = [];
   const add = (tone: TrackFlag["tone"], text: string) => flags.push({ tone, text });
+  const addCases = (tone: TrackFlag["tone"]) => flags.push(...cases.filter((f) => f.tone === tone));
 
   if (endReport?.inDefault) add("problem", "End report in default");
   else if (notSubmitted && endDate && endDate < today) add("problem", "End date passed, no end report");
   if (overdueFilings) add("problem", plural(overdueFilings, "overdue filing"));
-  if (listedOpen) add("problem", `${short ? "At least " : ""}${plural(listedOpen, "open complaint")} (${of(complaints)})`);
-  if (listedOpenActions)
-    add("problem", `${short ? "At least " : ""}${plural(listedOpenActions, "open authority action")} (${of(authorityActions)})`);
+  addCases("problem");
 
-  if (penaltyNotices) {
-    const amount = penaltyAmount ? ` (₹${penaltyAmount.toLocaleString("en-IN")})` : "";
-    add("watch", `${plural(penaltyNotices, "penalty notice")}${amount}`);
-  }
+  addCases("watch");
   if (notSubmitted && !endReport.inDefault && endDate && endDate >= today && endDate <= watchUntil)
     add("watch", `End date within ${WATCH_MONTHS} months, no end report`);
 
@@ -104,15 +143,13 @@ export function trackProject(
   else {
     if (!endReport) add("unknown", "End report status not known");
     else if (notSubmitted && !endReport.inDefault && !endDate) add("unknown", "End date not known");
-    if (complaints == null) add("unknown", "Complaints not known");
-    if (authorityActions == null) add("unknown", "Authority actions not known");
-    if (short && !listedOpen && !listedOpenActions) add("unknown", `Open complaints not known (GujRERA counts ${gujreraCount} cases, lists ${listed})`);
+    addCases("unknown");
   }
 
   const has = (tone: TrackFlag["tone"]) => flags.some((f) => f.tone === tone);
   const risk: TrackRisk = has("problem") ? "problem" : has("watch") ? "watch" : has("unknown") ? "unknown" : "ok";
-  const openComplaints = short ? null : listedOpen;
-  const openAuthorityActions = short ? null : listedOpenActions;
+  const openComplaints = short ? null : (track?.openComplaints ?? null);
+  const openAuthorityActions = short ? null : (track?.openAuthorityActions ?? null);
 
   return {
     id: link.projectId,
