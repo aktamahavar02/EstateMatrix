@@ -1,14 +1,14 @@
-# NiveshGhar
+# EstateMatrix
 
 **Property intelligence for smarter real-estate decisions.**
 
-NiveshGhar is a real-estate discovery and due-diligence platform, initially focused on Ahmedabad. It helps buyers and investors find nearby properties and evaluate them using verified project, developer, sales, legal, and RERA information—not just listing advertisements.
+EstateMatrix is a real-estate discovery and due-diligence platform, initially focused on Ahmedabad. It helps buyers and investors find nearby properties and evaluate them using verified project, developer, sales, legal, and RERA information—not just listing advertisements.
 
 > **Know the project. Check the facts. Invest with confidence.**
 
-## What NiveshGhar aims to solve
+## What EstateMatrix aims to solve
 
-Property information is usually fragmented across listing portals, government records, developer websites, brochures, and offline agents. NiveshGhar brings that information into one structured property profile so users can answer questions such as:
+Property information is usually fragmented across listing portals, government records, developer websites, brochures, and offline agents. EstateMatrix brings that information into one structured property profile so users can answer questions such as:
 
 - Which residential projects are available near me?
 - Is the project registered with RERA?
@@ -18,47 +18,44 @@ Property information is usually fragmented across listing portals, government re
 - How has the project's price changed over time?
 - What schools, hospitals, roads, transit options, and essential services are nearby?
 
-## Planned features
+## Features
 
-### Property discovery
+### Available now
 
-- Map-based and location-based property search
-- Filters for budget, configuration, possession date, project status, and amenities
-- Nearby projects based on the user's current or selected location
-- Project comparison and saved properties
+- Search by project, area, developer, or RERA number, with filters for type, budget, size, possession year, and status
+- Map of Gujarat RERA projects
+- Project pages with booking status, construction progress, deadlines and extensions, quarterly filings, documents, and nearby places
+- Project health checks
+- Developer profiles, delivery records, and developer comparison
+- Saved projects and project comparison
+- Cost calculator
+- Web app and Expo mobile app
 
-### RERA intelligence
+Search, the map, and basic project facts are public. Full RERA records require a free login.
 
-- RERA registration and project status
-- Promoter and developer details
-- Approved plans, timelines, and declared inventory
-- Unit, booking, and sales information when available
-- Complaints, orders, legal cases, and project updates
-- Source links and last-updated timestamps for traceability
+### Planned
 
-### Decision support
-
-- Developer track record
-- Project risk flags and a transparent confidence score
-- Price history and locality-level comparisons
-- Construction and possession progress
+- Price history and locality-level price comparisons
+- Legal case and complaint tracking
+- Alerts for saved projects
+- Notes and site-visit checklists
 - Downloadable property due-diligence reports
 
 ## Tech stack
 
-| Area                    | Technology          |
-| ----------------------- | ------------------- |
-| Web                     | Next.js             |
-| Mobile                  | React Native (bare) |
-| API server              | Express on Node.js  |
-| End-to-end API          | tRPC                |
-| Authentication          | Better Auth         |
-| Database                | PostgreSQL          |
-| ORM                     | Drizzle ORM         |
-| Database provider/setup | Prisma Postgres     |
-| Monorepo                | Turborepo           |
-| Package manager         | pnpm                |
-| Deployment              | Vercel              |
+| Area            | Technology                                  |
+| --------------- | ------------------------------------------- |
+| Web             | Next.js 16, React 19, Tailwind CSS 4        |
+| Mobile          | Expo (React Native), Expo Router, NativeWind |
+| API server      | Express 5 on Node.js                        |
+| End-to-end API  | tRPC                                        |
+| Authentication  | Better Auth                                 |
+| Database        | PostgreSQL (Prisma Postgres in production)  |
+| ORM             | Drizzle ORM                                 |
+| Maps            | Google Maps, or OpenStreetMap via Leaflet   |
+| Monorepo        | Turborepo                                   |
+| Package manager | pnpm                                        |
+| Deployment      | Vercel                                      |
 
 The project was bootstrapped with [Better-T-Stack](https://better-t-stack.dev/).
 
@@ -66,108 +63,103 @@ The project was bootstrapped with [Better-T-Stack](https://better-t-stack.dev/).
 
 ### Prerequisites
 
-- Node.js 20 or newer
-- pnpm
-- PostgreSQL or a Prisma Postgres database
+- Node.js 22.13 or newer in the 22.x line, or 24.3 or newer
+- pnpm 10
+- PostgreSQL, through Docker Compose or a Prisma Postgres database
 
 Enable pnpm through Corepack if it is not already installed:
 
 ```bash
 corepack enable
-corepack prepare pnpm@latest --activate
 ```
 
 ### Installation
 
 ```bash
-git clone <your-repository-url>
-cd niveshghar
+git clone https://github.com/aktamahavar02/EstateMatrix.git
+cd EstateMatrix
 pnpm install
 ```
 
 ### Environment variables
 
-Copy each provided example environment file and fill in the required values. At minimum, configure the database connection and authentication secrets.
-
 ```bash
-cp .env.example .env
+cp apps/server/.env.example apps/server/.env
+cp apps/web/.env.example apps/web/.env
+cp apps/native/.env.example apps/native/.env
 ```
 
-The exact location of environment files may differ by app or package. Check the generated `.env.example` files before starting the workspace.
+Set `DATABASE_URL`, a new `BETTER_AUTH_SECRET` (`openssl rand -base64 32`), `BETTER_AUTH_URL`, and `CORS_ORIGIN` in `apps/server/.env`. For local development, `CORS_ORIGIN` is `http://localhost:3001`. The Google Maps key is optional.
 
 Never commit `.env` files or production credentials.
 
 ### Database setup
 
-Run the database scripts defined in the root `package.json`. A typical local setup is:
+To use a local database, start it with Docker:
 
 ```bash
-pnpm db:push
+docker compose up -d
+```
+
+Then set `DATABASE_URL=postgresql://niveshghar:niveshghar@localhost:5432/niveshghar` and apply the migrations:
+
+```bash
+pnpm db:migrate
 pnpm db:studio
 ```
 
-Use `pnpm run` to see the authoritative list of scripts generated for this repository.
+### Load GujRERA data
+
+A new database is empty. Review the header comments in `scripts/` before fetching:
+
+```bash
+pnpm fetch:gujrera
+pnpm fetch:gujrera:inventory
+pnpm fetch:gujrera:detail
+```
 
 ### Run locally
 
-Start all development applications from the repository root:
-
 ```bash
-pnpm dev
+pnpm dev          # all apps
+pnpm dev:web      # http://localhost:3001
+pnpm dev:server   # http://localhost:3000
+pnpm dev:native   # Expo dev server
 ```
 
-To run a single workspace, use its filtered script, for example:
-
-```bash
-pnpm --filter web dev
-pnpm --filter server dev
-```
-
-Workspace names can be confirmed in the individual `package.json` files.
+On a physical phone, set `EXPO_PUBLIC_SERVER_URL` to your computer's LAN IP address.
 
 ## Project structure
 
-The generated monorepo separates deployable apps from shared packages:
-
 ```text
-niveshghar/
+EstateMatrix/
 ├── apps/
 │   ├── web/          # Next.js application
-│   ├── native/       # React Native application
+│   ├── native/       # Expo application
 │   └── server/       # Express API server
-├── packages/         # Shared API, database, auth, and configuration code
-├── turbo.json        # Turborepo task configuration
-├── pnpm-workspace.yaml
+├── packages/         # api, auth, config, db, env, ui
+├── scripts/          # Data fetching and maintenance
+├── docs/             # Feature plans and reference notes
+├── turbo.json
+├── vercel.json
 └── package.json
 ```
 
-Treat the generated repository as the source of truth if its folder names differ from this overview.
-
 ## Useful commands
 
-| Command          | Purpose                                  |
-| ---------------- | ---------------------------------------- |
-| `pnpm dev`       | Start the development workspace          |
-| `pnpm build`     | Build all apps and packages              |
-| `pnpm check`     | Run configured code and type checks      |
-| `pnpm db:push`   | Apply the Drizzle schema to the database |
-| `pnpm db:studio` | Open the database management UI          |
+| Command            | Purpose                                |
+| ------------------ | -------------------------------------- |
+| `pnpm dev`         | Start the development workspace        |
+| `pnpm build`       | Build the apps                         |
+| `pnpm check-types` | Run type checks                        |
+| `pnpm db:generate` | Generate a migration                   |
+| `pnpm db:migrate`  | Apply pending migrations               |
+| `pnpm db:studio`   | Open the database management UI        |
+| `pnpm deploy:prod` | Deploy to Vercel production            |
 
-## Initial domain model
+## Data model
 
-A practical first version can start with these entities:
-
-- `users` and `saved_properties`
-- `developers`
-- `projects`
-- `project_locations`
-- `rera_registrations`
-- `project_units` and `inventory_snapshots`
-- `legal_cases` and `rera_orders`
-- `construction_updates`
-- `price_snapshots`
-- `amenities` and `nearby_places`
-- `data_sources` and `source_sync_runs`
+The Drizzle schema in `packages/db/src/schema/` covers promoters and their track records, projects, blocks, units, amenities, inventory snapshots, construction progress, filings, documents, places, saved projects, user preferences, and authentication.
 
 Every imported fact should retain its source URL, retrieval time, and effective date. This is essential for auditability because RERA and project data can change.
 
@@ -193,14 +185,14 @@ Every imported fact should retain its source URL, retrieval time, and effective 
 
 ### Phase 3 — Expansion
 
-- Gandhinagar and major Gujarat cities
+- Deeper coverage across Gujarat cities
 - Alerts for price, inventory, and RERA changes
 - Broader public-record integrations
 - Verified owner, broker, and developer workflows
 
 ## Data and legal considerations
 
-NiveshGhar should clearly distinguish between official records, third-party information, user submissions, and inferred insights. Before collecting or republishing data:
+EstateMatrix should clearly distinguish between official records, third-party information, user submissions, and inferred insights. Before collecting or republishing data:
 
 - Review the applicable RERA portal's terms and access restrictions.
 - Prefer official APIs, public datasets, or permitted exports over fragile scraping.
@@ -209,7 +201,7 @@ NiveshGhar should clearly distinguish between official records, third-party info
 - Provide correction and dispute mechanisms for developers and users.
 - Review privacy, data-protection, mapping, and real-estate advertising requirements before production launch.
 
-NiveshGhar is intended to support research and due diligence. It should not claim to replace legal, financial, or property-title advice.
+EstateMatrix is intended to support research and due diligence. It should not claim to replace legal, financial, or property-title advice.
 
 ## Deployment
 
@@ -217,7 +209,7 @@ The web and server targets are configured for Vercel by the selected Better-T-St
 
 1. Provision the production PostgreSQL database.
 2. Configure production environment variables in Vercel.
-3. Apply the production database schema.
+3. Apply pending migrations with `pnpm db:migrate`.
 4. Configure trusted authentication origins and callback URLs.
 5. Build and test the complete monorepo.
 
